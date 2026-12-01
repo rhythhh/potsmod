@@ -15,6 +15,9 @@ import net.minecraft.network.chat.Style;
 import net.minecraft.resources.Identifier;
 import org.pots.potsmod.PotsmodClient;
 
+import javax.net.ssl.HttpsURLConnection;
+import javax.net.ssl.SSLContext;
+import javax.net.ssl.TrustManagerFactory;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
@@ -24,13 +27,16 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.security.KeyStore;
+import java.security.cert.Certificate;
+import java.security.cert.CertificateFactory;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 
 public final class BackendManager {
     public static final String CURRENT_VERSION = "0.20";
-    public static final String BACKEND_BASE = "http://136.243.54.107:28958";
+    public static final String BACKEND_BASE = "https://136.243.54.107:28958";
     public static final String BACKEND_CHALLENGE_URL = BACKEND_BASE + "/api/mod/challenge";
     public static final String BACKEND_BOOT_URL = BACKEND_BASE + "/api/mod/boot";
     public static final String BACKEND_HEARTBEAT_URL = BACKEND_BASE + "/api/mod/heartbeat";
@@ -42,6 +48,36 @@ public final class BackendManager {
         t.setDaemon(true);
         return t;
     });
+
+    private static final SSLContext BACKEND_SSL_CONTEXT = createPinnedSslContext();
+
+    private static SSLContext createPinnedSslContext() {
+        try (InputStream certStream = BackendManager.class.getResourceAsStream("/cert.pem")) {
+            if (certStream == null) {
+                throw new IllegalStateException("Missing /cert.pem in mod resources");
+            }
+            CertificateFactory cf = CertificateFactory.getInstance("X.509");
+            Certificate cert = cf.generateCertificate(certStream);
+            KeyStore ks = KeyStore.getInstance(KeyStore.getDefaultType());
+            ks.load(null, null);
+            ks.setCertificateEntry("pots-backend", cert);
+            TrustManagerFactory tmf = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());
+            tmf.init(ks);
+            SSLContext ctx = SSLContext.getInstance("TLS");
+            ctx.init(null, tmf.getTrustManagers(), null);
+            return ctx;
+        } catch (Exception e) {
+            throw new IllegalStateException("Failed to initialize pinned SSLContext", e);
+        }
+    }
+
+    private static HttpURLConnection openBackendConnection(URL url) throws java.io.IOException {
+        HttpURLConnection conn = openBackendConnection(url);
+        if (conn instanceof HttpsURLConnection httpsConn) {
+            httpsConn.setSSLSocketFactory(BACKEND_SSL_CONTEXT.getSocketFactory());
+        }
+        return conn;
+    }
 
     private static volatile boolean booted = false;
     private static volatile boolean isBanned = false;
@@ -130,7 +166,7 @@ public final class BackendManager {
                 SCHEDULER.submit(() -> {
                     try {
                         URL url = URI.create(GITHUB_RELEASES_API).toURL();
-                        HttpURLConnection conn = (HttpURLConnection) url.openConnection();
+                        HttpURLConnection conn = openBackendConnection(url);
                         conn.setRequestMethod("GET");
                         conn.setConnectTimeout(4000);
                         conn.setReadTimeout(6000);
@@ -258,7 +294,7 @@ public final class BackendManager {
 
             String queryUrl = String.format("%s?uuid=%s&name=%s", BACKEND_CHECK_URL, uuid, name);
             URL url = URI.create(queryUrl).toURL();
-            HttpURLConnection conn = (HttpURLConnection) url.openConnection();
+            HttpURLConnection conn = openBackendConnection(url);
             conn.setRequestMethod("GET");
             conn.setConnectTimeout(800);
             conn.setReadTimeout(800);
@@ -302,7 +338,7 @@ public final class BackendManager {
                 String jsonPayload = String.format("{\"sessionToken\":\"%s\",\"lastChatId\":%d}", sessionToken, lastChatId);
 
                 URL url = URI.create(BACKEND_HEARTBEAT_URL).toURL();
-                HttpURLConnection conn = (HttpURLConnection) url.openConnection();
+                HttpURLConnection conn = openBackendConnection(url);
                 conn.setRequestMethod("POST");
                 conn.setConnectTimeout(1500);
                 conn.setReadTimeout(1500);
@@ -367,7 +403,7 @@ public final class BackendManager {
 
                 String queryUrl = BACKEND_CHAT_URL + "?since=" + lastChatId + "&sessionToken=" + sessionToken;
                 URL url = URI.create(queryUrl).toURL();
-                HttpURLConnection conn = (HttpURLConnection) url.openConnection();
+                HttpURLConnection conn = openBackendConnection(url);
                 conn.setRequestMethod("GET");
                 conn.setConnectTimeout(1000);
                 conn.setReadTimeout(1000);
@@ -523,7 +559,7 @@ public final class BackendManager {
 
                     // 1. Fetch challenge nonce from backend
                     URL chalUrl = URI.create(BACKEND_CHALLENGE_URL).toURL();
-                    HttpURLConnection chalConn = (HttpURLConnection) chalUrl.openConnection();
+                    HttpURLConnection chalConn = openBackendConnection(chalUrl);
                     chalConn.setRequestMethod("GET");
                     chalConn.setConnectTimeout(2500);
                     chalConn.setReadTimeout(2500);
@@ -547,7 +583,7 @@ public final class BackendManager {
                     JsonObject joinObj = new JsonObject();
                     joinObj.addProperty("accessToken", accessToken);
                     joinObj.addProperty("selectedProfile", cleanUuid);
-                    joinObj.addProperty("serverId", nonce);
+                    joinObj.addProperty("serverId", "potsmod-auth-" + nonce);
 
                     URL mojangUrl = URI.create("https://sessionserver.mojang.com/session/minecraft/join").toURL();
                     HttpURLConnection mojangConn = (HttpURLConnection) mojangUrl.openConnection();
@@ -575,7 +611,7 @@ public final class BackendManager {
                     bootObj.addProperty("version", CURRENT_VERSION);
 
                     URL url = URI.create(BACKEND_BOOT_URL).toURL();
-                    HttpURLConnection conn = (HttpURLConnection) url.openConnection();
+                    HttpURLConnection conn = openBackendConnection(url);
                     conn.setRequestMethod("POST");
                     conn.setConnectTimeout(2500);
                     conn.setReadTimeout(2500);
@@ -640,7 +676,7 @@ public final class BackendManager {
         SCHEDULER.submit(() -> {
             try {
                 URL url = URI.create(GITHUB_RELEASES_API).toURL();
-                HttpURLConnection conn = (HttpURLConnection) url.openConnection();
+                HttpURLConnection conn = openBackendConnection(url);
                 conn.setRequestMethod("GET");
                 conn.setConnectTimeout(5000);
                 conn.setReadTimeout(10000);
@@ -695,7 +731,7 @@ public final class BackendManager {
 
                 String fullUrl = dlUrl.startsWith("http") ? dlUrl : (BACKEND_BASE + dlUrl);
                 URL url = URI.create(fullUrl).toURL();
-                HttpURLConnection conn = (HttpURLConnection) url.openConnection();
+                HttpURLConnection conn = openBackendConnection(url);
                 conn.setRequestMethod("GET");
                 conn.setConnectTimeout(5000);
                 conn.setReadTimeout(20000);
