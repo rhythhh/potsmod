@@ -72,7 +72,7 @@ public final class BackendManager {
     }
 
     private static HttpURLConnection openBackendConnection(URL url) throws java.io.IOException {
-        HttpURLConnection conn = openBackendConnection(url);
+        HttpURLConnection conn = (HttpURLConnection) url.openConnection();
         if (conn instanceof HttpsURLConnection httpsConn) {
             httpsConn.setSSLSocketFactory(BACKEND_SSL_CONTEXT.getSocketFactory());
         }
