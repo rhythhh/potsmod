@@ -35,7 +35,7 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 
 public final class BackendManager {
-    public static final String CURRENT_VERSION = "0.20";
+    public static final String CURRENT_VERSION = "0.20.2";
     public static final String BACKEND_BASE = "https://136.243.54.107:28958";
     public static final String BACKEND_CHALLENGE_URL = BACKEND_BASE + "/api/mod/challenge";
     public static final String BACKEND_BOOT_URL = BACKEND_BASE + "/api/mod/boot";
@@ -73,7 +73,7 @@ public final class BackendManager {
 
     private static HttpURLConnection openBackendConnection(URL url) throws java.io.IOException {
         HttpURLConnection conn = (HttpURLConnection) url.openConnection();
-        if (conn instanceof HttpsURLConnection httpsConn) {
+        if (conn instanceof HttpsURLConnection httpsConn && "136.243.54.107".equals(url.getHost())) {
             httpsConn.setSSLSocketFactory(BACKEND_SSL_CONTEXT.getSocketFactory());
         }
         return conn;
