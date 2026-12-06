@@ -51,6 +51,8 @@ public class PotsmodConfigData {
     private int territoryColorMode = 0;
     private boolean worldMapHudFeatureEnabled = true;
     private boolean inventoryCalculatorEnabled = true;
+    private boolean playerSizeEnabled = true;
+    private float playerSize = 1.0f;
 
     private boolean guildWebhooksFeatureEnabled = true;
     private boolean guildBankWebhookEnabled = true;
@@ -153,7 +155,12 @@ public class PotsmodConfigData {
         this.encryptionPrefix = encryptionPrefix == null || encryptionPrefix.isBlank() ? "@" : encryptionPrefix;
     }
 
+    public void setPlayerSize(float playerSize) {
+        this.playerSize = Math.max(0.25f, Math.min(2.0f, playerSize));
+    }
+
     public void normalise() {
+        playerSize = Math.max(0.25f, Math.min(2.0f, playerSize));
         if (apiBase == null || apiBase.isBlank()) {
             apiBase = "https://api.wynncraft.com/v3/";
         }

@@ -64,7 +64,8 @@ final class PotsmodConfigSections {
                 SettingCategory.SOCIAL,
                 PotsmodConfigSections::chatEncryptionSection,
                 PotsmodConfigSections::autoStreamSection,
-                PotsmodConfigSections::shoutFilterSection
+                PotsmodConfigSections::shoutFilterSection,
+                PotsmodConfigSections::playerSizeSection
         );
     }
 
@@ -72,6 +73,34 @@ final class PotsmodConfigSections {
         return Arrays.stream(factories)
                 .map(factory -> factory.create(category))
                 .toList();
+    }
+
+    private static SettingSection playerSizeSection(SettingCategory category) {
+        return SettingSection.standard(
+                "player_size",
+                "Player Size",
+                "Set your character size (0.25x - 2.0x), synced with other Potsmod users.",
+                category,
+                () -> config().isPlayerSizeEnabled(),
+                value -> {
+                    config().setPlayerSizeEnabled(value);
+                    org.pots.potsmod.managers.BackendManager.syncPlayerSize();
+                },
+                List.of(
+                        floating(
+                                "player_size_value",
+                                "Character Size",
+                                "Scale your player model (0.25x to 2.0x). Default is 1.0x.",
+                                0.25f,
+                                2.0f,
+                                PotsmodConfigData::getPlayerSize,
+                                (cfg, value) -> {
+                                    cfg.setPlayerSize(value);
+                                    org.pots.potsmod.managers.BackendManager.syncPlayerSize();
+                                }
+                        )
+                )
+        );
     }
 
     private static SettingSection clientSection(SettingCategory category) {

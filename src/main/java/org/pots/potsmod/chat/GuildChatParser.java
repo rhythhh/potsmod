@@ -16,8 +16,10 @@ import java.util.regex.Pattern;
 public final class GuildChatParser {
     public static final int GUILD_CHAT_COLOR = 0x55FFFF;
     public static final int GUILD_CHAT_COLOR_DARK = 0x00AAAA;
+    private static final String GUILD_BADGE_1 = "\udaff\udffc\ue006\udaff\udfff\ue002\udaff\udffe";
+    private static final String GUILD_BADGE_2 = "\udaff\udffc\ue001\udb00\udc06";
     private static final Pattern CHAT_PATTERN = Pattern.compile(
-            "^(?:<\\d+>\\s*)?([a-zA-Z0-9_]{3,16}(?:/[a-zA-Z0-9_]{3,16})?|[a-zA-Z0-9_][a-zA-Z0-9_ ]*[a-zA-Z0-9_]|[a-zA-Z0-9_]{1,16})\\s*:\\s*(.*)$",
+            "^(?:<\\d+>\\s*)?([a-zA-Z0-9_]{3,16}(?:/[a-zA-Z0-9_ ]{1,32})?|[a-zA-Z0-9_][a-zA-Z0-9_ ]*[a-zA-Z0-9_]|[a-zA-Z0-9_]{1,16})\\s*:\\s*(.*)$",
             Pattern.DOTALL
     );
     private static final Pattern HOVER_NICK_PATTERN = Pattern.compile(
@@ -34,7 +36,38 @@ public final class GuildChatParser {
     }
 
     public static boolean looksLikeGuildChat(Component message) {
-        return hasLeadingGuildChatColor(message);
+        if (!hasLeadingGuildChatColor(message)) {
+            return false;
+        }
+        String raw = message.getString();
+        return raw.contains(GUILD_BADGE_1) || raw.contains(GUILD_BADGE_2);
+    }
+
+    public static Optional<Component> extractMessageBody(Component message) {
+        if (message == null) {
+            return Optional.empty();
+        }
+        var body = Component.empty();
+        boolean[] foundColon = new boolean[]{false};
+        message.visit((style, text) -> {
+            if (text == null || text.isEmpty()) {
+                return Optional.empty();
+            }
+            if (!foundColon[0]) {
+                int idx = text.indexOf(':');
+                if (idx >= 0) {
+                    foundColon[0] = true;
+                    String rest = text.substring(idx);
+                    if (!rest.isEmpty()) {
+                        body.append(Component.literal(rest).setStyle(style));
+                    }
+                }
+            } else {
+                body.append(Component.literal(text).setStyle(style));
+            }
+            return Optional.empty();
+        }, Style.EMPTY);
+        return foundColon[0] ? Optional.of(body) : Optional.empty();
     }
 
     public static Optional<CapturedMessage> parse(Component message) {
@@ -49,7 +82,9 @@ public final class GuildChatParser {
         List<Segment> segments = collect(message);
         String cleaned = ChatText.normalizeWhitespace(concat(segments));
         String normalized = org.pots.potsmod.features.GuildWebhookFeature.normalize(cleaned);
-        Matcher matcher = CHAT_PATTERN.matcher(normalized.isEmpty() ? cleaned : normalized);
+        String target = (normalized.isEmpty() ? cleaned : normalized)
+                .replaceFirst("^[^a-zA-Z0-9_<]*(?:(?:OWNER|CHIEF|STRATEGIST|CAPTAIN|RECRUITER|RECRUIT)\\s+)?", "");
+        Matcher matcher = CHAT_PATTERN.matcher(target);
         if (!matcher.find()) {
             return Optional.empty();
         }

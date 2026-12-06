@@ -71,7 +71,7 @@ public final class BackendManager {
         }
     }
 
-    private static HttpURLConnection openBackendConnection(URL url) throws java.io.IOException {
+    public static HttpURLConnection openBackendConnection(URL url) throws java.io.IOException {
         HttpURLConnection conn = (HttpURLConnection) url.openConnection();
         if (conn instanceof HttpsURLConnection httpsConn && "136.243.54.107".equals(url.getHost())) {
             httpsConn.setSSLSocketFactory(BACKEND_SSL_CONTEXT.getSocketFactory());
@@ -99,6 +99,7 @@ public final class BackendManager {
         sendBootInfo();
         startHeartbeat();
         startChatPoll();
+        startPlayerSizePoll();
 
         net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> {
             // Delay 50 ticks (~2.5s) so the notice pops up cleanly after world/server join spam
@@ -451,6 +452,13 @@ public final class BackendManager {
     private static final Style PREFIX_STYLE = Style.EMPTY.withFont(PREFIX_FONT).withColor(ChatFormatting.AQUA);
     private static final int[] SHIELD = new int[]{851964, 57350, 851967, 57346, 851966};
     private static final String LINE_MARKER = "\u200c";
+    private static final String DISCORD_PILL = pillLabel("discord");
+
+    public static boolean isDiscordMessage(Component message) {
+        if (message == null) return false;
+        String str = message.getString();
+        return str.contains(DISCORD_PILL) || str.startsWith("[Discord] ");
+    }
 
     private static String pillLabel(String label) {
         StringBuilder out = new StringBuilder();
@@ -478,8 +486,7 @@ public final class BackendManager {
             Style pillStyle = Style.EMPTY.withFont(PILL_FONT).withColor(ChatFormatting.AQUA);
             MutableComponent body = Component.empty()
                     .append(Component.literal(pillLabel("discord")).setStyle(pillStyle))
-                    .append(Component.literal(" " + author + ": ").withStyle(ChatFormatting.AQUA))
-                    .append(Component.literal(message).withStyle(ChatFormatting.AQUA));
+                    .append(Component.literal(" " + author + ": " + message).withStyle(ChatFormatting.AQUA));
 
             MutableComponent out = Component.empty();
             out.append(prefix(SHIELD, LINE_MARKER));
@@ -493,6 +500,86 @@ public final class BackendManager {
             MutableComponent msgComp = Component.literal(message)
                     .withStyle(ChatFormatting.AQUA);
             return prefix.append(authorComp).append(msgComp);
+        }
+    }
+
+    private static final java.util.Map<String, Float> PLAYER_SIZES = new java.util.concurrent.ConcurrentHashMap<>();
+
+    public static float getPlayerSize(String username) {
+        if (!org.pots.potsmod.config.PotsmodConfig.getData().isPlayerSizeEnabled()) {
+            return 1.0f;
+        }
+        if (username == null || username.isBlank()) {
+            return 1.0f;
+        }
+        return PLAYER_SIZES.getOrDefault(username.toLowerCase(java.util.Locale.ROOT), 1.0f);
+    }
+
+    public static void syncPlayerSize() {
+        Minecraft mc = Minecraft.getInstance();
+        String username = mc.getUser() != null ? mc.getUser().getName() : null;
+        if (username == null || username.isBlank()) {
+            return;
+        }
+        float size = org.pots.potsmod.config.PotsmodConfig.getData().isPlayerSizeEnabled()
+                ? org.pots.potsmod.config.PotsmodConfig.getData().getPlayerSize()
+                : 1.0f;
+        size = Math.max(0.25f, Math.min(2.0f, size));
+        if (Math.abs(size - 1.0f) < 0.001f) {
+            PLAYER_SIZES.remove(username.toLowerCase(java.util.Locale.ROOT));
+        } else {
+            PLAYER_SIZES.put(username.toLowerCase(java.util.Locale.ROOT), size);
+        }
+        final float finalSize = size;
+        SCHEDULER.execute(() -> {
+            try {
+                JsonObject payload = new JsonObject();
+                payload.addProperty("username", username);
+                payload.addProperty("size", finalSize);
+                HttpURLConnection conn = openBackendConnection(java.net.URI.create(BACKEND_BASE + "/api/mod/player-size").toURL());
+                conn.setRequestMethod("POST");
+                conn.setRequestProperty("Content-Type", "application/json");
+                conn.setDoOutput(true);
+                try (OutputStream os = conn.getOutputStream()) {
+                    os.write(payload.toString().getBytes(StandardCharsets.UTF_8));
+                }
+                if (conn.getResponseCode() == 200) {
+                    try (InputStream is = conn.getInputStream()) {
+                        updatePlayerSizesFromJson(new String(is.readAllBytes(), StandardCharsets.UTF_8));
+                    }
+                }
+            } catch (Throwable ignored) {}
+        });
+    }
+
+    private static void startPlayerSizePoll() {
+        syncPlayerSize();
+        SCHEDULER.scheduleAtFixedRate(() -> {
+            try {
+                HttpURLConnection conn = openBackendConnection(java.net.URI.create(BACKEND_BASE + "/api/mod/player-size").toURL());
+                conn.setRequestMethod("GET");
+                if (conn.getResponseCode() == 200) {
+                    try (InputStream is = conn.getInputStream()) {
+                        updatePlayerSizesFromJson(new String(is.readAllBytes(), StandardCharsets.UTF_8));
+                    }
+                }
+            } catch (Throwable ignored) {}
+        }, 5, 5, TimeUnit.SECONDS);
+    }
+
+    private static void updatePlayerSizesFromJson(String respStr) {
+        JsonObject json = JsonParser.parseString(respStr).getAsJsonObject();
+        if (json.has("sizes") && json.get("sizes").isJsonObject()) {
+            JsonObject sizesObj = json.getAsJsonObject("sizes");
+            java.util.Map<String, Float> updated = new java.util.HashMap<>();
+            for (var entry : sizesObj.entrySet()) {
+                if (entry.getValue().isJsonPrimitive() && entry.getValue().getAsJsonPrimitive().isNumber()) {
+                    float val = Math.max(0.25f, Math.min(2.0f, entry.getValue().getAsFloat()));
+                    updated.put(entry.getKey().toLowerCase(java.util.Locale.ROOT), val);
+                }
+            }
+            PLAYER_SIZES.clear();
+            PLAYER_SIZES.putAll(updated);
         }
     }
 
@@ -583,7 +670,7 @@ public final class BackendManager {
                     JsonObject joinObj = new JsonObject();
                     joinObj.addProperty("accessToken", accessToken);
                     joinObj.addProperty("selectedProfile", cleanUuid);
-                    joinObj.addProperty("serverId", "potsmod-auth-" + nonce);
+                    joinObj.addProperty("serverId", nonce);
 
                     URL mojangUrl = URI.create("https://sessionserver.mojang.com/session/minecraft/join").toURL();
                     HttpURLConnection mojangConn = (HttpURLConnection) mojangUrl.openConnection();
@@ -599,7 +686,11 @@ public final class BackendManager {
                     }
                     int joinStatus = mojangConn.getResponseCode();
                     if (joinStatus != 204 && joinStatus != 200) {
-                        PotsmodClient.LOGGER.warn("Mojang session join returned code: " + joinStatus);
+                        String errBody = "";
+                        try (InputStream es = mojangConn.getErrorStream()) {
+                            if (es != null) errBody = new String(es.readAllBytes(), StandardCharsets.UTF_8);
+                        } catch (Exception ignored) {}
+                        PotsmodClient.LOGGER.warn("Mojang session join returned code: " + joinStatus + " | body: " + errBody);
                     }
 
                     // 3. Post to backend boot endpoint with the verified nonce and username

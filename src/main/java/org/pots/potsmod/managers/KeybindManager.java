@@ -32,9 +32,13 @@ public class KeybindManager {
     }
 
     public static void registerKeybinding(String name, int key, Runnable action) {
-        keybinds.put(
-                KeyBindingHelper.registerKeyBinding(new KeyMapping(name, InputConstants.Type.KEYSYM, key, CATEGORY)),
-                action
-        );
+        KeyMapping mapping = new KeyMapping(name, InputConstants.Type.KEYSYM, key, CATEGORY);
+        try {
+            mapping = KeyBindingHelper.registerKeyBinding(mapping);
+        } catch (IllegalStateException ignored) {
+            // GameOptions already initialised when FeatureManager.init() runs on CLIENT_STARTED;
+            // keep the KeyMapping in keybinds without crashing the feature.
+        }
+        keybinds.put(mapping, action);
     }
 }

@@ -24,30 +24,57 @@ import java.net.http.HttpResponse;
 import java.time.OffsetDateTime;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 public class TerritoryApiFeature extends Feature {
+    private static final long POLL_INTERVAL_MS = 2000L;
+    private static final long RATE_LIMIT_BACKOFF_MS = 10000L;
+
     private int errors = 0;
+    private volatile long backoffUntil = 0;
+    private final AtomicBoolean inFlight = new AtomicBoolean(false);
+    private final ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor(r -> {
+        Thread t = new Thread(r, "Potsmod-TerritoryAPI");
+        t.setDaemon(true);
+        return t;
+    });
+
     @Getter
     private long territoryLastTick = 0;
 
-    @Subscribe
-    public void UpdateTerritories(WynntilsTerritoryApiUpdateEvent event) {
-        if (this.enabled) {
-            WebUtils.queryAPIAsyncH(PotsmodConfig.getData().getApiBase() + "guild/list/territory")
-                    .thenApply(this::parseTerritoryApi)
-                    .exceptionally(ex -> {
-                        PotsmodClient.LOGGER.error("Failed to fetch/parse territory API response", ex);
-                        errors++;
-                        if (errors >= 5) {
-                            this.enabled = false;
-                            PotsmodClient.LOGGER.error("Too many exceptions in Territory Api Feature, disabling.");
-                        }
-                        return null;
-                    });
+    private void pollTerritories() {
+        if (!this.enabled || System.currentTimeMillis() < backoffUntil) {
+            return;
         }
+        if (!inFlight.compareAndSet(false, true)) {
+            return;
+        }
+        WebUtils.queryAPIAsyncH(PotsmodConfig.getData().getApiBase() + "guild/list/territory")
+                .thenApply(this::parseTerritoryApi)
+                .exceptionally(ex -> {
+                    PotsmodClient.LOGGER.error("Failed to fetch/parse territory API response", ex);
+                    errors++;
+                    if (errors >= 5) {
+                        this.enabled = false;
+                        PotsmodClient.LOGGER.error("Too many exceptions in Territory Api Feature, disabling.");
+                    }
+                    return null;
+                })
+                .whenComplete((res, ex) -> inFlight.set(false));
     }
 
     private HttpResponse<String> parseTerritoryApi(HttpResponse<String> data) {
+        if (data.statusCode() == 429) {
+            backoffUntil = System.currentTimeMillis() + RATE_LIMIT_BACKOFF_MS;
+            PotsmodClient.LOGGER.warn("Territory API rate limited (429), backing off for {}ms", RATE_LIMIT_BACKOFF_MS);
+            return data;
+        }
+        if (data.statusCode() < 200 || data.statusCode() >= 300) {
+            throw new RuntimeException("Unexpected status code: " + data.statusCode());
+        }
         JsonObject json = JsonParser.parseString(data.body()).getAsJsonObject();
         TerritoryModelAccessor territoryModelAccessor = (TerritoryModelAccessor) (Object) (Models.Territory);
 
@@ -93,5 +120,6 @@ public class TerritoryApiFeature extends Feature {
     @Override
     public void init() {
         REventBus.subscribe(this);
+        scheduler.scheduleWithFixedDelay(this::pollTerritories, 0L, POLL_INTERVAL_MS, TimeUnit.MILLISECONDS);
     }
 }

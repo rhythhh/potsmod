@@ -15,6 +15,6 @@ public class WynntilsModMixin {
             at = @At("HEAD")
     )
     private static void beforeInitFeatures(CallbackInfo ci) {
-        PotsmodClient.beforeWynntilsInitFeatures();
+        // Deferred to ClientLifecycleEvents.CLIENT_STARTED in PotsmodClient
     }
 }

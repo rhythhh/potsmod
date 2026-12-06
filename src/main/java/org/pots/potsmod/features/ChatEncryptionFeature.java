@@ -37,6 +37,19 @@ public class ChatEncryptionFeature extends Feature {
     private static final String KEY_DERIVATION_ALGO = "PBKDF2WithHmacSHA256";
     private static final String MSG_START = "£\uDB8D\uDE37-";
     private static final String MSG_END = "-\uDB8D\uDE37$";
+
+    public static boolean isEncryptedMessage(String text) {
+        if (text == null) return false;
+        int start = text.indexOf(MSG_START);
+        if (start != -1 && text.indexOf(MSG_END, start + MSG_START.length()) != -1) {
+            return true;
+        }
+        int pound = text.indexOf("£-");
+        if (pound != -1 && text.indexOf("-$", pound + 2) != -1) {
+            return true;
+        }
+        return text.contains("£") && text.contains("$") && text.contains("- -");
+    }
     private static final SecureRandom SECURE_RANDOM = new SecureRandom();
 
     private static String encode(byte[] bytes) {
@@ -184,7 +197,7 @@ public class ChatEncryptionFeature extends Feature {
                                 style
                                         .withHoverEvent(
                                                 new HoverEvent.ShowText(
-                                                        Component.nullToEmpty("This message was encoded with RMod")))
+                                                        Component.nullToEmpty("This message was encoded with potsmod")))
                                         .withUnderlined(true);
                     }
                     copy.append(Component.literal(decoded).withStyle(style));

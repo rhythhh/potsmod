@@ -111,21 +111,37 @@ public class GuildWebhookFeature extends Feature {
         if (overlay || comp == null) return;
         GuildWebhookFeature feature = FeatureManager.getGuildWebhookFeature();
         if (feature != null && feature.isEnabled()) {
-            feature.handleIncomingComponent(comp);
+            feature.handleIncomingComponent(comp, false);
+        }
+    }
+
+    public static void onGameChat(Component comp, boolean overlay) {
+        if (overlay || comp == null || BackendManager.isDiscordMessage(comp)) return;
+        GuildWebhookFeature feature = FeatureManager.getGuildWebhookFeature();
+        if (feature != null && feature.isEnabled()) {
+            feature.handleIncomingComponent(comp, true);
         }
     }
 
     public void handleIncomingComponent(Component comp) {
+        handleIncomingComponent(comp, true);
+    }
+
+    public void handleIncomingComponent(Component comp, boolean allowGuildChat) {
         if (comp == null) return;
+        if (ChatEncryptionFeature.isEncryptedMessage(comp.getString())) return;
 
         PlayerResolver.learnFromComponent(comp);
 
-        if (GuildChatParser.looksLikeGuildChat(comp)) {
+        if (allowGuildChat && GuildChatParser.looksLikeGuildChat(comp)) {
             Optional<CapturedMessage> parsed = GuildChatParser.parse(comp);
             if (parsed.isPresent()) {
                 CapturedMessage msg = parsed.get();
+                if (ChatEncryptionFeature.isEncryptedMessage(msg.message())) {
+                    return;
+                }
                 if (shouldSendRelay(msg)) {
-                    dispatchGuildChat(msg);
+                    dispatchGuildChat(msg, comp);
                     return;
                 }
             }
@@ -189,7 +205,7 @@ public class GuildWebhookFeature extends Feature {
         }
     }
 
-    private void dispatchGuildChat(CapturedMessage msg) {
+    private void dispatchGuildChat(CapturedMessage msg, Component rawComp) {
         // Enforce guild exclusivity: only forward if verified in tracked guild by backend
         if (!BackendManager.isGuildMember()) {
             return;
@@ -199,9 +215,20 @@ public class GuildWebhookFeature extends Feature {
         String rawSender = msg.nickname();
         String message = msg.message();
 
+        org.pots.potsmod.managers.RankManager.RankInfo rank = org.pots.potsmod.managers.RankManager.getByUsername(realPlayer);
+        String rankPrefix = "";
+        if (rank != null && rank.pill() != null && !rank.pill().isEmpty()) {
+            String p = rank.pill().trim();
+            rankPrefix = Character.toUpperCase(p.charAt(0)) + p.substring(1).toLowerCase(Locale.ROOT) + " ";
+        }
+        String namePart = (rawSender != null && !rawSender.isEmpty() && !realPlayer.equalsIgnoreCase(rawSender))
+                ? realPlayer + "/" + rawSender
+                : realPlayer;
+        String formattedSender = rankPrefix + namePart;
+
         String avatarTarget = (realPlayer != null && realPlayer.matches("^[a-zA-Z0-9_]{3,16}$")) ? realPlayer : "Steve";
         JsonObject directPayload = new JsonObject();
-        directPayload.addProperty("username", realPlayer);
+        directPayload.addProperty("username", formattedSender);
         directPayload.addProperty("avatar_url", "https://visage.surgeplay.com/face/128/" + avatarTarget);
         directPayload.addProperty("content", message);
 
@@ -211,7 +238,15 @@ public class GuildWebhookFeature extends Feature {
         backendEvent.addProperty("realPlayerName", realPlayer);
         backendEvent.addProperty("rawPlayerName", rawSender);
         backendEvent.addProperty("message", message);
-        backendEvent.addProperty("text", realPlayer + ": " + message);
+        backendEvent.addProperty("text", formattedSender + ": " + message);
+
+        Component itemHover = org.pots.potsmod.util.ItemTooltipRenderer.extractItemHover(rawComp);
+        if (itemHover != null) {
+            byte[] png = org.pots.potsmod.util.ItemTooltipRenderer.renderTooltipPng(itemHover);
+            if (png != null && png.length > 0) {
+                backendEvent.addProperty("itemImageBase64", java.util.Base64.getEncoder().encodeToString(png));
+            }
+        }
 
         dispatchWebhook(backendEvent, null, directPayload);
     }
@@ -608,7 +643,7 @@ public class GuildWebhookFeature extends Feature {
 
     private static boolean postToBackend(String endpoint, String json) {
         try {
-            HttpURLConnection conn = (HttpURLConnection) URI.create(endpoint).toURL().openConnection();
+            HttpURLConnection conn = BackendManager.openBackendConnection(URI.create(endpoint).toURL());
             conn.setRequestMethod("POST");
             conn.setRequestProperty("Content-Type", "application/json");
             conn.setRequestProperty("User-Agent", "r-MinecraftClient");
@@ -629,6 +664,7 @@ public class GuildWebhookFeature extends Feature {
             PotsmodClient.LOGGER.info("[WebhookDispatch] POST -> {} | Response {}: {}", endpoint, code, respStr);
             return code >= 200 && code < 300;
         } catch (Exception e) {
+            PotsmodClient.LOGGER.warn("[WebhookDispatch] POST -> {} failed: {}", endpoint, e.getMessage());
             return false;
         }
     }

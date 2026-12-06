@@ -65,12 +65,16 @@ public class WorldMapHudFeature extends Feature {
     private boolean wasZoomInDown = false;
     private boolean wasZoomOutDown = false;
 
-    private KeyMapping toggleKey;
-    private KeyMapping zoomInKey;
-    private KeyMapping zoomOutKey;
+    private static KeyMapping toggleKey;
+    private static KeyMapping zoomInKey;
+    private static KeyMapping zoomOutKey;
+    private static boolean earlyRegistered = false;
 
-    @Override
-    public void init() {
+    public static void registerEarly() {
+        if (earlyRegistered) {
+            return;
+        }
+        earlyRegistered = true;
         KeyMapping.Category category = KeyMapping.Category.register(KEY_CAT);
 
         PotsmodConfigData config = PotsmodConfig.getData();
@@ -96,6 +100,18 @@ public class WorldMapHudFeature extends Feature {
                 initialZoomOut.getValue(),
                 category
         ));
+
+        HudElementRegistry.addLast(HUD_ID, (graphics, tickCounter) -> {
+            WorldMapHudFeature feature = FeatureManager.getWorldMapHudFeature();
+            if (feature != null) {
+                feature.renderHud(graphics, tickCounter);
+            }
+        });
+    }
+
+    @Override
+    public void init() {
+        registerEarly();
 
         // Hook GuildMapScreen keyboard events: read zoom, close screen, enable overlay in sticky mode
         ScreenEvents.AFTER_INIT.register((client, screen, scaledWidth, scaledHeight) -> {
@@ -142,8 +158,6 @@ public class WorldMapHudFeature extends Feature {
 
             pollKeys();
         });
-
-        HudElementRegistry.addLast(HUD_ID, this::renderHud);
     }
 
     private void pollKeys() {

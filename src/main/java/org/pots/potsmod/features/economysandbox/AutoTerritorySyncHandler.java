@@ -62,7 +62,10 @@ public class AutoTerritorySyncHandler {
 
         Minecraft mc = Minecraft.getInstance();
         if (mc.getConnection() != null) {
-            mc.gui.getChat().addMessage(Component.literal("§6[potsmod] §7Syncing live guild territories from Wynncraft..."));
+            mc.gui.getChat().addMessage(
+                    org.pots.potsmod.managers.RankManager.buildPotsmodPrefix()
+                            .append(Component.literal("Syncing live guild territories from Wynncraft...").withStyle(net.minecraft.ChatFormatting.GRAY))
+            );
             mc.getConnection().sendCommand("gu manage");
         } else {
             stop();
@@ -84,7 +87,8 @@ public class AutoTerritorySyncHandler {
                 mc.setScreen(null);
             }
             mc.gui.getChat().addMessage(
-                    Component.literal("§6[potsmod] §aSuccessfully loaded §e" + count + " §aguild territories with 100% accurate defenses, HQ & treasuries!")
+                    org.pots.potsmod.managers.RankManager.buildPotsmodPrefix()
+                            .append(Component.literal("Successfully loaded " + count + " guild territories with 100% accurate defenses, HQ & treasuries!").withStyle(net.minecraft.ChatFormatting.GREEN))
             );
             stop();
             // Reopen the Economy Sandbox screen
