@@ -35,7 +35,10 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 
 public final class BackendManager {
-    public static final String CURRENT_VERSION = "0.20.2";
+    public static final String CURRENT_VERSION = net.fabricmc.loader.api.FabricLoader.getInstance()
+            .getModContainer("potsmod")
+            .map(c -> c.getMetadata().getVersion().getFriendlyString())
+            .orElse("0.20.4");
     public static final String BACKEND_BASE = "https://136.243.54.107:28958";
     public static final String BACKEND_CHALLENGE_URL = BACKEND_BASE + "/api/mod/challenge";
     public static final String BACKEND_BOOT_URL = BACKEND_BASE + "/api/mod/boot";
@@ -92,6 +95,7 @@ public final class BackendManager {
     private static volatile String latestVersion = null;
     private static volatile String downloadUrl = null;
     private static volatile String discoveredLatestGitHubVer = null;
+    private static volatile String dismissedReminderVersion = null;
 
     private BackendManager() {}
 
@@ -158,88 +162,88 @@ public final class BackendManager {
             return;
         }
 
-        // 2. Reminder message when auto-update is OFF and mod is outdated
-        if (!org.pots.potsmod.config.PotsmodConfig.getData().isAutoUpdate()) {
-            if (discoveredLatestGitHubVer != null && isNewerVersion(discoveredLatestGitHubVer, CURRENT_VERSION)) {
-                showOutdatedReminder(mc, discoveredLatestGitHubVer);
-            } else {
-                // Asynchronously fetch latest GitHub release to remind player
-                SCHEDULER.submit(() -> {
-                    try {
-                        URL url = URI.create(GITHUB_RELEASES_API).toURL();
-                        HttpURLConnection conn = openBackendConnection(url);
-                        conn.setRequestMethod("GET");
-                        conn.setConnectTimeout(4000);
-                        conn.setReadTimeout(6000);
-                        conn.setRequestProperty("User-Agent", "Potsmod-Client");
-                        conn.setRequestProperty("Accept", "application/vnd.github.v3+json");
+        // 2. Reminder message when mod is outdated
+        if (discoveredLatestGitHubVer != null && isNewerVersion(discoveredLatestGitHubVer, CURRENT_VERSION)) {
+            showOutdatedReminder(mc, discoveredLatestGitHubVer);
+        } else {
+            SCHEDULER.submit(() -> {
+                try {
+                    URL url = URI.create(GITHUB_RELEASES_API).toURL();
+                    HttpURLConnection conn = openBackendConnection(url);
+                    conn.setRequestMethod("GET");
+                    conn.setConnectTimeout(4000);
+                    conn.setReadTimeout(6000);
+                    conn.setRequestProperty("User-Agent", "Potsmod-Client");
+                    conn.setRequestProperty("Accept", "application/vnd.github.v3+json");
 
-                        if (conn.getResponseCode() == 200) {
-                            String resp;
-                            try (InputStream is = conn.getInputStream()) {
-                                resp = new String(is.readAllBytes(), StandardCharsets.UTF_8);
-                            }
-                            JsonObject json = JsonParser.parseString(resp).getAsJsonObject();
-                            if (json.has("tag_name") && !json.get("tag_name").isJsonNull()) {
-                                String remoteTag = json.get("tag_name").getAsString().trim();
-                                String cleanRemoteVer = remoteTag.replaceFirst("^[vV]", "").replaceAll("(?i)\\.jar$", "");
-                                discoveredLatestGitHubVer = cleanRemoteVer;
-                                if (isNewerVersion(cleanRemoteVer, CURRENT_VERSION)) {
-                                    showOutdatedReminder(mc, cleanRemoteVer);
-                                }
+                    if (conn.getResponseCode() == 200) {
+                        String resp;
+                        try (InputStream is = conn.getInputStream()) {
+                            resp = new String(is.readAllBytes(), StandardCharsets.UTF_8);
+                        }
+                        JsonObject json = JsonParser.parseString(resp).getAsJsonObject();
+                        if (json.has("tag_name") && !json.get("tag_name").isJsonNull()) {
+                            String remoteTag = json.get("tag_name").getAsString().trim();
+                            String cleanRemoteVer = remoteTag.replaceFirst("^[vV]", "").replaceAll("(?i)\\.jar$", "");
+                            discoveredLatestGitHubVer = cleanRemoteVer;
+                            if (isNewerVersion(cleanRemoteVer, CURRENT_VERSION)) {
+                                showOutdatedReminder(mc, cleanRemoteVer);
                             }
                         }
-                    } catch (Throwable ignored) {}
-                });
-            }
+                    }
+                } catch (Throwable ignored) {}
+            });
         }
     }
 
     private static void showOutdatedReminder(Minecraft mc, String newerVer) {
+        if (newerVer != null && newerVer.equals(dismissedReminderVersion)) return;
         mc.execute(() -> {
             if (mc.player == null) return;
 
-            // Line 1: potsmod (potato brown) + NEEDS TO BE UPDATED to v... >:( (light red)
-            MutableComponent line1 = Component.literal("potsmod ")
-                    .withStyle(Style.EMPTY.withColor(net.minecraft.network.chat.TextColor.fromRgb(0xC68642)))
-                    .append(Component.literal("NEEDS TO BE UPDATED to v" + newerVer + " >:(")
-                            .withStyle(Style.EMPTY.withColor(net.minecraft.network.chat.TextColor.fromRgb(0xFF6B6B))));
+            Style pillStyle = Style.EMPTY.withFont(PILL_FONT).withColor(POTATO_LIGHT);
+            MutableComponent prefix = Component.literal(pillLabel("potsmod")).setStyle(pillStyle);
 
-            // Line 2: UPDATE IT NOWWW or else... (light red)
-            MutableComponent line2 = Component.literal("UPDATE IT NOWWW or else...")
-                    .withStyle(Style.EMPTY.withColor(net.minecraft.network.chat.TextColor.fromRgb(0xFF6B6B)));
+            MutableComponent line1 = Component.empty()
+                    .append(prefix)
+                    .append(Component.literal(" §e§lUpdate available!"));
 
-            // Line 3: clickable GUI hint (entire line is clickable for easy access)
-            MutableComponent line3 = Component.literal("Turn on auto update in ")
-                    .withStyle(Style.EMPTY.withColor(net.minecraft.network.chat.TextColor.fromRgb(0xFFFFFF)))
-                    .append(Component.literal("potsmod gui > Client (click it) > Auto Update")
-                            .withStyle(Style.EMPTY
-                                    .withColor(net.minecraft.network.chat.TextColor.fromRgb(0xFFD700))
-                                    .withUnderlined(true)))
-                    .append(Component.literal(" if you don't wanna get bothered by me anymore in the future when your mod is outdated :3")
-                            .withStyle(Style.EMPTY.withColor(net.minecraft.network.chat.TextColor.fromRgb(0xFFFFFF))))
-                    .withStyle(style -> style
-                            .withClickEvent(org.pots.potsmod.models.events.ExecuteRunnableClickEvent.of(() -> {
-                                Minecraft.getInstance().setScreen(org.pots.potsmod.config.PotsmodConfig.getConfigScreen());
-                            }))
-                            .withHoverEvent(new net.minecraft.network.chat.HoverEvent.ShowText(Component.literal("§eClick anywhere here to open Potsmod Settings!"))));
+            MutableComponent line2 = Component.literal("§7You're on §cv" + CURRENT_VERSION + "§7, which is outdated.");
 
-            // Line 4: Github: blue and underscored (https://github.com/rhythhh/potsmod/releases/latest)
-            MutableComponent githubReleasesLink = Component.literal("https://github.com/rhythhh/potsmod/releases/latest")
+            MutableComponent blank = Component.literal("");
+
+            MutableComponent line3 = Component.literal("§7Run §b/potsmod update §7to update automatically");
+
+            MutableComponent githubLink = Component.literal("GitHub")
                     .withStyle(Style.EMPTY
                             .withColor(net.minecraft.network.chat.TextColor.fromRgb(0x55FFFF))
                             .withUnderlined(true)
                             .withClickEvent(new net.minecraft.network.chat.ClickEvent.OpenUrl(URI.create("https://github.com/rhythhh/potsmod/releases/latest")))
                             .withHoverEvent(new net.minecraft.network.chat.HoverEvent.ShowText(Component.literal("§bClick to open latest GitHub release"))));
 
-            MutableComponent line4 = Component.literal("Github: ")
-                    .withStyle(Style.EMPTY.withColor(net.minecraft.network.chat.TextColor.fromRgb(0x9E9E9E)))
-                    .append(githubReleasesLink);
+            MutableComponent line4 = Component.literal("§7Or download the jar from ")
+                    .append(githubLink);
+
+            MutableComponent line5 = Component.literal("§e§oThis version will soon be unsupported and stop working.");
+
+            MutableComponent hideBtn = Component.literal("§8[§7Hide reminder for this update§8]")
+                    .withStyle(style -> style
+                            .withClickEvent(org.pots.potsmod.models.events.ExecuteRunnableClickEvent.of(() -> {
+                                dismissedReminderVersion = newerVer;
+                                if (mc.player != null) {
+                                    mc.player.displayClientMessage(Component.literal("§7[potsmod] Update reminder hidden for v" + newerVer + "."), false);
+                                }
+                            }))
+                            .withHoverEvent(new net.minecraft.network.chat.HoverEvent.ShowText(Component.literal("§7Click to hide this reminder for v" + newerVer))));
 
             mc.player.displayClientMessage(line1, false);
             mc.player.displayClientMessage(line2, false);
+            mc.player.displayClientMessage(blank, false);
             mc.player.displayClientMessage(line3, false);
             mc.player.displayClientMessage(line4, false);
+            mc.player.displayClientMessage(blank, false);
+            mc.player.displayClientMessage(line5, false);
+            mc.player.displayClientMessage(hideBtn, false);
         });
     }
 
@@ -430,10 +434,16 @@ public final class BackendManager {
                                     String content = m.has("message") ? m.get("message").getAsString() : "";
                                     String formatted = m.has("formatted") ? m.get("formatted").getAsString() : null;
 
-                                    Component displayComp = buildEdnDiscordMessage(author, content, formatted);
+                                    String imgUrl = org.pots.potsmod.chat.InlineChatImages.extractFirstImageUrl(content);
+                                    String displayContent = imgUrl != null ? content.replace(imgUrl, "").trim() : content;
+                                    Component displayComp = buildEdnDiscordMessage(author, displayContent, formatted);
+                                    java.util.List<Component> imgRows = org.pots.potsmod.chat.InlineChatImages.rowsForUrl(imgUrl);
                                     mc.execute(() -> {
                                         if (mc.player != null) {
                                             mc.player.displayClientMessage(displayComp, false);
+                                            for (Component row : imgRows) {
+                                                mc.player.displayClientMessage(row, false);
+                                            }
                                         }
                                     });
                                 }
@@ -447,9 +457,10 @@ public final class BackendManager {
 
     private static final Identifier PILL_FONT_ID = Identifier.fromNamespaceAndPath("minecraft", "banner/pill");
     private static final Identifier PREFIX_FONT_ID = Identifier.fromNamespaceAndPath("minecraft", "chat/prefix");
-    private static final FontDescription PILL_FONT = new FontDescription.Resource(PILL_FONT_ID);
+    public static final FontDescription PILL_FONT = new FontDescription.Resource(PILL_FONT_ID);
     private static final FontDescription PREFIX_FONT = new FontDescription.Resource(PREFIX_FONT_ID);
-    private static final Style PREFIX_STYLE = Style.EMPTY.withFont(PREFIX_FONT).withColor(ChatFormatting.AQUA);
+    private static final net.minecraft.network.chat.TextColor POTATO_LIGHT = net.minecraft.network.chat.TextColor.fromRgb(0xE8C88A);
+    private static final Style PREFIX_STYLE = Style.EMPTY.withFont(PREFIX_FONT).withColor(POTATO_LIGHT);
     private static final int[] SHIELD = new int[]{851964, 57350, 851967, 57346, 851966};
     private static final String LINE_MARKER = "\u200c";
     private static final String DISCORD_PILL = pillLabel("discord");
@@ -460,7 +471,7 @@ public final class BackendManager {
         return str.contains(DISCORD_PILL) || str.startsWith("[Discord] ");
     }
 
-    private static String pillLabel(String label) {
+    public static String pillLabel(String label) {
         StringBuilder out = new StringBuilder();
         out.appendCodePoint(57440).appendCodePoint(851967);
         for (int i = 0; i < label.length(); ++i) {
@@ -483,10 +494,10 @@ public final class BackendManager {
 
     private static Component buildEdnDiscordMessage(String author, String message, String fallbackFormatted) {
         try {
-            Style pillStyle = Style.EMPTY.withFont(PILL_FONT).withColor(ChatFormatting.AQUA);
+            Style pillStyle = Style.EMPTY.withFont(PILL_FONT).withColor(POTATO_LIGHT);
             MutableComponent body = Component.empty()
                     .append(Component.literal(pillLabel("discord")).setStyle(pillStyle))
-                    .append(Component.literal(" " + author + ": " + message).withStyle(ChatFormatting.AQUA));
+                    .append(Component.literal(" " + author + ": " + message).withStyle(Style.EMPTY.withColor(POTATO_LIGHT)));
 
             MutableComponent out = Component.empty();
             out.append(prefix(SHIELD, LINE_MARKER));
@@ -494,11 +505,11 @@ public final class BackendManager {
             return out;
         } catch (Throwable t) {
             MutableComponent prefix = Component.literal("[Discord] ")
-                    .withStyle(ChatFormatting.BLUE);
+                    .withStyle(Style.EMPTY.withColor(POTATO_LIGHT));
             MutableComponent authorComp = Component.literal(author + ": ")
-                    .withStyle(ChatFormatting.AQUA);
+                    .withStyle(Style.EMPTY.withColor(POTATO_LIGHT));
             MutableComponent msgComp = Component.literal(message)
-                    .withStyle(ChatFormatting.AQUA);
+                    .withStyle(Style.EMPTY.withColor(POTATO_LIGHT));
             return prefix.append(authorComp).append(msgComp);
         }
     }
@@ -747,10 +758,6 @@ public final class BackendManager {
                                 downloadUrl = json.get("downloadUrl").getAsString();
                             }
 
-                            // Check GitHub for new releases if auto-update is enabled
-                            if (org.pots.potsmod.config.PotsmodConfig.getData().isAutoUpdate()) {
-                                checkForGitHubRelease();
-                            }
                         }
                         PotsmodClient.LOGGER.info("Potsmod Backend boot reported successfully: " + name + " (" + uuid + ") [guildMember=" + isGuildMember + "]");
                         break;
@@ -763,7 +770,7 @@ public final class BackendManager {
 
     private static final String GITHUB_RELEASES_API = "https://api.github.com/repos/rhythhh/potsmod/releases/latest";
 
-    private static void checkForGitHubRelease() {
+    public static void checkUpdateCommand(net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource source) {
         SCHEDULER.submit(() -> {
             try {
                 URL url = URI.create(GITHUB_RELEASES_API).toURL();
@@ -774,7 +781,12 @@ public final class BackendManager {
                 conn.setRequestProperty("User-Agent", "Potsmod-Client");
                 conn.setRequestProperty("Accept", "application/vnd.github.v3+json");
 
-                if (conn.getResponseCode() != 200) return;
+                int code = conn.getResponseCode();
+                if (code != 200) {
+                    Minecraft.getInstance().execute(() ->
+                            source.sendError(Component.literal("§c[potsmod] Failed to check GitHub releases (HTTP " + code + ").")));
+                    return;
+                }
 
                 String resp;
                 try (InputStream is = conn.getInputStream()) {
@@ -782,14 +794,21 @@ public final class BackendManager {
                 }
 
                 JsonObject json = JsonParser.parseString(resp).getAsJsonObject();
-                if (!json.has("tag_name") || json.get("tag_name").isJsonNull()) return;
+                if (!json.has("tag_name") || json.get("tag_name").isJsonNull()) {
+                    Minecraft.getInstance().execute(() ->
+                            source.sendError(Component.literal("§c[potsmod] Could not find a release tag on GitHub.")));
+                    return;
+                }
 
                 String remoteTag = json.get("tag_name").getAsString().trim();
                 String cleanRemoteVer = remoteTag.replaceFirst("^[vV]", "").replaceAll("(?i)\\.jar$", "");
 
-                if (!isNewerVersion(cleanRemoteVer, CURRENT_VERSION)) return;
+                if (!isNewerVersion(cleanRemoteVer, CURRENT_VERSION)) {
+                    Minecraft.getInstance().execute(() ->
+                            source.sendFeedback(Component.literal("§a[potsmod] You are up to date! Installed: §fv" + CURRENT_VERSION + " §a| Latest: §fv" + cleanRemoteVer)));
+                    return;
+                }
 
-                // Find the first .jar asset
                 String jarDownloadUrl = null;
                 if (json.has("assets") && json.get("assets").isJsonArray()) {
                     for (var elem : json.getAsJsonArray("assets")) {
@@ -802,67 +821,66 @@ public final class BackendManager {
                     }
                 }
 
-                if (jarDownloadUrl != null) {
-                    PotsmodClient.LOGGER.info("Found newer Potsmod release on GitHub: " + cleanRemoteVer + " (" + jarDownloadUrl + ")");
-                    triggerAutoUpdate(jarDownloadUrl, cleanRemoteVer);
+                if (jarDownloadUrl == null) {
+                    Minecraft.getInstance().execute(() ->
+                            source.sendError(Component.literal("§c[potsmod] Update v" + cleanRemoteVer + " found, but no .jar asset was attached on GitHub.")));
+                    return;
                 }
-            } catch (Throwable e) {
-                PotsmodClient.LOGGER.debug("GitHub update check failed: " + e.getMessage());
-            }
-        });
-    }
 
-    private static void triggerAutoUpdate(String dlUrl, String newVer) {
-        SCHEDULER.submit(() -> {
-            try {
+                Minecraft.getInstance().execute(() ->
+                        source.sendFeedback(Component.literal("§e[potsmod] Downloading v" + cleanRemoteVer + "...")));
+
                 Path modsDir = net.fabricmc.loader.api.FabricLoader.getInstance().getGameDir().resolve("mods");
                 if (!Files.exists(modsDir)) {
                     Files.createDirectories(modsDir);
                 }
 
-                String fullUrl = dlUrl.startsWith("http") ? dlUrl : (BACKEND_BASE + dlUrl);
-                URL url = URI.create(fullUrl).toURL();
-                HttpURLConnection conn = openBackendConnection(url);
-                conn.setRequestMethod("GET");
-                conn.setConnectTimeout(5000);
-                conn.setReadTimeout(20000);
-                conn.setRequestProperty("User-Agent", "Potsmod-Client");
+                String fullUrl = jarDownloadUrl.startsWith("http") ? jarDownloadUrl : (BACKEND_BASE + jarDownloadUrl);
+                HttpURLConnection dlConn = openBackendConnection(URI.create(fullUrl).toURL());
+                dlConn.setRequestMethod("GET");
+                dlConn.setConnectTimeout(5000);
+                dlConn.setReadTimeout(20000);
+                dlConn.setRequestProperty("User-Agent", "Potsmod-Client");
 
-                if (conn.getResponseCode() == 200) {
-                    Path tempFile = modsDir.resolve("Potsmod-" + newVer + ".jar.tmp");
-                    Path targetFile = modsDir.resolve("Potsmod-" + newVer + ".jar");
-
-                    try (InputStream is = conn.getInputStream();
-                         OutputStream os = Files.newOutputStream(tempFile)) {
-                        byte[] buffer = new byte[8192];
-                        int read;
-                        while ((read = is.read(buffer)) != -1) {
-                            os.write(buffer, 0, read);
-                        }
-                    }
-
-                    // Register shutdown hook to delete old Potsmod jars and activate the new jar
-                    Runtime.getRuntime().addShutdownHook(new Thread(() -> {
-                        try {
-                            // Find and delete previous Potsmod / RMod jars in mods folder
-                            try (var stream = Files.list(modsDir)) {
-                                stream.filter(p -> {
-                                    String fn = p.getFileName().toString().toLowerCase(java.util.Locale.ROOT);
-                                    return (fn.startsWith("potsmod-") || fn.startsWith("rmod-")) && fn.endsWith(".jar") && !p.equals(targetFile);
-                                }).forEach(oldJar -> {
-                                    try { Files.deleteIfExists(oldJar); } catch (Exception ignored) {}
-                                });
-                            }
-                            if (Files.exists(tempFile)) {
-                                Files.move(tempFile, targetFile, StandardCopyOption.REPLACE_EXISTING);
-                            }
-                        } catch (Exception ignored) {}
-                    }, "Potsmod-AutoUpdater"));
-
-                    PotsmodClient.LOGGER.info("Potsmod: Staged update to version {} (will apply on restart)", newVer);
+                int dlCode = dlConn.getResponseCode();
+                if (dlCode != 200) {
+                    Minecraft.getInstance().execute(() ->
+                            source.sendError(Component.literal("§c[potsmod] Download failed (HTTP " + dlCode + ").")));
+                    return;
                 }
-            } catch (Exception e) {
-                PotsmodClient.LOGGER.warn("Potsmod auto-update failed: {}", e.getMessage());
+
+                Path tempFile = modsDir.resolve("Potsmod-" + cleanRemoteVer + ".jar.tmp");
+                Path targetFile = modsDir.resolve("Potsmod-" + cleanRemoteVer + ".jar");
+                try (InputStream is = dlConn.getInputStream();
+                     OutputStream os = Files.newOutputStream(tempFile)) {
+                    byte[] buffer = new byte[8192];
+                    int read;
+                    while ((read = is.read(buffer)) != -1) {
+                        os.write(buffer, 0, read);
+                    }
+                }
+
+                Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+                    try {
+                        try (var stream = Files.list(modsDir)) {
+                            stream.filter(p -> {
+                                String fn = p.getFileName().toString().toLowerCase(java.util.Locale.ROOT);
+                                return (fn.startsWith("potsmod-") || fn.startsWith("rmod-")) && fn.endsWith(".jar") && !p.equals(targetFile);
+                            }).forEach(oldJar -> {
+                                try { Files.deleteIfExists(oldJar); } catch (Exception ignored) {}
+                            });
+                        }
+                        if (Files.exists(tempFile)) {
+                            Files.move(tempFile, targetFile, StandardCopyOption.REPLACE_EXISTING);
+                        }
+                    } catch (Exception ignored) {}
+                }, "Potsmod-Updater"));
+
+                Minecraft.getInstance().execute(() ->
+                        source.sendFeedback(Component.literal("§a[potsmod] Downloaded v" + cleanRemoteVer + "! Restart your game to apply the update.")));
+            } catch (Throwable e) {
+                Minecraft.getInstance().execute(() ->
+                        source.sendError(Component.literal("§c[potsmod] Update check failed: " + e.getMessage())));
             }
         });
     }

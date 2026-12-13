@@ -31,6 +31,7 @@ public class PotsmodCommand {
                 .then(literal("autostream").executes(ctx -> autoStream()))
                 .then(literal("sandbox").executes(ctx -> openSandbox()))
                 .then(literal("ecosandbox").executes(ctx -> openSandbox()))
+                .then(literal("update").executes(ctx -> checkUpdate(ctx.getSource())))
                 .then(literal("import")
                         .executes(ctx -> importEco(ctx.getSource(), null))
                         .then(argument("code", StringArgumentType.greedyString())
@@ -72,6 +73,12 @@ public class PotsmodCommand {
             source.sendError(Component.literal("§c[r] Failed to import Eco Loadout: " + e.getMessage()));
             return 0;
         }
+    }
+
+    private static int checkUpdate(FabricClientCommandSource source) {
+        source.sendFeedback(Component.literal("§7[potsmod] Checking for updates..."));
+        org.pots.potsmod.managers.BackendManager.checkUpdateCommand(source);
+        return 1;
     }
 
     private static int openSandbox() {

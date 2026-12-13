@@ -65,7 +65,7 @@ public class TerritoryUtils {
 
     public static int getEmeraldStorageLevel(TerritoryInfo territoryInfo) {
         int base = territoryInfo.isHeadquarters() ? 5000 : 3000;
-        CappedValue storage = territoryInfo.getStorage(GuildResource.EMERALDS);
+        CappedValue storage = territoryInfo.getStorage(GuildResource.EMERALD);
         if (storage == null)
             return 0;
 
@@ -104,12 +104,12 @@ public class TerritoryUtils {
     public static Optional<String> getHQ(String guild) {
         if (guild == null || guild.isEmpty()) return Optional.empty();
         try {
-            List<TerritoryPoi> territories = Models.Territory.getTerritoryPoisFromAdvancement();
+            java.util.Collection<TerritoryPoi> territories = Models.Territory.getTerritoryPois();
             if (territories == null) return Optional.empty();
             for (TerritoryPoi terr : territories) {
                 if (terr == null) continue;
                 TerritoryInfo info = terr.getTerritoryInfo();
-                if (info == null || !guild.equals(info.getGuildName()))
+                if (info == null || !guild.equals(info.getGuildInfo().name()))
                     continue;
                 if (info.isHeadquarters())
                     return Optional.ofNullable(terr.getName());
@@ -122,23 +122,33 @@ public class TerritoryUtils {
         if (guild == null || guild.isEmpty()) return 0;
         int cnt = 0;
         try {
-            List<TerritoryPoi> territories = Models.Territory.getTerritoryPoisFromAdvancement();
+            java.util.Collection<TerritoryPoi> territories = Models.Territory.getTerritoryPois();
             if (territories == null) return 0;
             for (TerritoryPoi terr : territories) {
                 if (terr == null) continue;
                 TerritoryInfo info = terr.getTerritoryInfo();
-                if (info != null && guild.equals(info.getGuildName()))
+                if (info != null && guild.equals(info.getGuildInfo().name()))
                     cnt++;
             }
         } catch (Throwable ignored) {}
         return cnt;
     }
 
+    private static TerritoryInfo getLiveTerritoryInfo(String territoryName) {
+        if (territoryName == null || territoryName.isEmpty()) return null;
+        var poi = ((org.pots.potsmod.mixin.wynntils.TerritoryModelAccessor) (Object) Models.Territory).getTerritoryPoiMap().get(territoryName);
+        if (poi != null && poi.getTerritoryInfo() != null) return poi.getTerritoryInfo();
+        return Models.Territory.getTerritoryInfoForManagement(territoryName);
+    }
+
     public static double getTreasuryBonus(String territoryName) {
+        return getTreasuryBonus(territoryName, getLiveTerritoryInfo(territoryName));
+    }
+
+    public static double getTreasuryBonus(String territoryName, TerritoryInfo territory) {
         try {
-            var poi = Models.Territory.getTerritoryPoiFromAdvancement(territoryName);
-            if (poi == null || poi.getTerritoryInfo() == null) return 0.0;
-            TerritoryInfo territory = poi.getTerritoryInfo();
+            if (territory == null) territory = getLiveTerritoryInfo(territoryName);
+            if (territory == null) return 0.0;
             GuildResourceValues level = territory.getTreasury();
             if (level == null || level.getLevel() <= 1)
                 return 0.0;
@@ -167,14 +177,18 @@ public class TerritoryUtils {
     }
 
     public static double getProductionModifier(String territoryName, GuildResource resource) {
+        return getProductionModifier(territoryName, resource, getLiveTerritoryInfo(territoryName));
+    }
+
+    public static double getProductionModifier(String territoryName, GuildResource resource, TerritoryInfo info) {
         try {
             var base = TerritoryBaseManager.getTerritory(territoryName);
             if (base == null) return 0.0;
             int baseProd = base.getProduction(resource);
             if (baseProd == 0) return 0.0;
-            var poi = Models.Territory.getTerritoryPoiFromAdvancement(territoryName);
-            if (poi == null || poi.getTerritoryInfo() == null) return 0.0;
-            int currProd = poi.getTerritoryInfo().getGeneration(resource);
+            if (info == null) info = getLiveTerritoryInfo(territoryName);
+            if (info == null) return 0.0;
+            int currProd = info.getGeneration(resource);
             return ((double) currProd) / baseProd;
         } catch (Throwable t) {
             return 0.0;
@@ -182,7 +196,7 @@ public class TerritoryUtils {
     }
 
     public static TerritoryInfo territoryInfo(String territoryName) {
-        var poi = Models.Territory.getTerritoryPoiFromAdvancement(territoryName);
+        var poi = ((org.pots.potsmod.mixin.wynntils.TerritoryModelAccessor) (Object) Models.Territory).getTerritoryPoiMap().get(territoryName);
         return poi == null ? null : poi.getTerritoryInfo();
     }
 
@@ -222,7 +236,7 @@ public class TerritoryUtils {
 
     private static int ownedConnections(TerritoryInfo info) {
         if (info == null) return 0;
-        String guild = info.getGuildName();
+        String guild = info.getGuildInfo().name();
         if (guild == null || guild.isEmpty()) {
             return 0;
         }
@@ -233,7 +247,7 @@ public class TerritoryUtils {
             for (String connection : routes) {
                 if (connection == null) continue;
                 TerritoryInfo connected = territoryInfo(connection);
-                if (connected != null && guild.equals(connected.getGuildName())) {
+                if (connected != null && guild.equals(connected.getGuildInfo().name())) {
                     count++;
                 }
             }
@@ -243,7 +257,7 @@ public class TerritoryUtils {
 
     private static int ownedExternalConnections(TerritoryInfo info) {
         if (info == null) return 0;
-        String guild = info.getGuildName();
+        String guild = info.getGuildInfo().name();
         if (guild == null || guild.isEmpty()) {
             return 0;
         }
@@ -270,7 +284,7 @@ public class TerritoryUtils {
                     continue;
                 }
 
-                if (guild.equals(connected.getGuildName())) count++;
+                if (guild.equals(connected.getGuildInfo().name())) count++;
                 queue.addLast(new TerritoryInfoDepth(connected, current.depth() + 1));
             }
         }
@@ -288,7 +302,7 @@ public class TerritoryUtils {
             return Collections.emptySet();
         }
 
-        String guild = startInfo.getGuildName();
+        String guild = startInfo.getGuildInfo().name();
         if (guild == null || guild.isBlank()) {
             return Collections.emptySet();
         }
@@ -311,7 +325,7 @@ public class TerritoryUtils {
                     continue;
                 }
 
-                if (guild.equals(connected.getGuildName())) {
+                if (guild.equals(connected.getGuildInfo().name())) {
                     reachable.add(connection);
                 }
                 queue.addLast(new TerritoryInfoDepth(connected, current.depth() + 1));
@@ -322,8 +336,8 @@ public class TerritoryUtils {
     }
 
     public static Pair<List<String>, List<String>> getResPaths(String territoryName) {
-        TerritoryInfo startTerr = Models.Territory.getTerritoryPoiFromAdvancement(territoryName).getTerritoryInfo();
-        String guild = startTerr.getGuildName();
+        TerritoryInfo startTerr = ((org.pots.potsmod.mixin.wynntils.TerritoryModelAccessor) (Object) Models.Territory).getTerritoryPoiMap().get(territoryName).getTerritoryInfo();
+        String guild = startTerr.getGuildInfo().name();
         if (guild == null)
             return new Pair<>(List.of(), List.of());
         Optional<String> HQName = getHQ(guild);
@@ -364,9 +378,9 @@ public class TerritoryUtils {
         queue.add(new Entry(startTerritoryName, 1.0, 0));
         parents.put(startTerritoryName, startTerritoryName);
 
-        String startGuild = Models.Territory.getTerritoryPoiFromAdvancement(startTerritoryName).getTerritoryInfo().getGuildName();
+        String startGuild = ((org.pots.potsmod.mixin.wynntils.TerritoryModelAccessor) (Object) Models.Territory).getTerritoryPoiMap().get(startTerritoryName).getTerritoryInfo().getGuildInfo().name();
         if (startGuild == null) startGuild = "";
-        String endGuild = Models.Territory.getTerritoryPoiFromAdvancement(endTerritoryName).getTerritoryInfo().getGuildName();
+        String endGuild = ((org.pots.potsmod.mixin.wynntils.TerritoryModelAccessor) (Object) Models.Territory).getTerritoryPoiMap().get(endTerritoryName).getTerritoryInfo().getGuildInfo().name();
         if (endGuild == null) endGuild = "";
         boolean useAllies = Models.Guild.getGuildName().equals(startGuild);
 
@@ -389,8 +403,8 @@ public class TerritoryUtils {
 
                 double connCost = cost;
                 if (cheapest) {
-                    TerritoryInfo connInfo = Models.Territory.getTerritoryPoiFromAdvancement(connName).getTerritoryInfo();
-                    String connGuild = connInfo.getGuildName();
+                    TerritoryInfo connInfo = ((org.pots.potsmod.mixin.wynntils.TerritoryModelAccessor) (Object) Models.Territory).getTerritoryPoiMap().get(connName).getTerritoryInfo();
+                    String connGuild = connInfo.getGuildInfo().name();
                     if (startGuild.equals(connGuild) || endGuild.equals(connGuild)) {
                         // No route tax.
                     } else if (useAllies && Models.Guild.isAllied(connGuild)) {
@@ -422,6 +436,7 @@ public class TerritoryUtils {
         JsonObject guild = json.getAsJsonObject("guild");
 
         TerritoryInfo info = new TerritoryInfo(
+                json.has("territory") ? json.get("territory").getAsString() : "",
                 new String[0],
                 new StyledText[0],
                 json.get("hq").getAsBoolean()
@@ -429,8 +444,11 @@ public class TerritoryUtils {
 
         TerritoryInfoAccessor accessor = (TerritoryInfoAccessor) info;
 
-        accessor.setGuildName(guild.get("name").getAsString());
-        accessor.setGuildPrefix(guild.get("prefix").getAsString());
+        accessor.setGuildInfo(new TerritoryInfo.GuildInfo(
+                guild.get("name").getAsString(),
+                guild.get("prefix").getAsString(),
+                java.util.Optional.empty()
+        ));
 
         accessor.setTreasury(GuildResourceValues.valueOf(json.get("treasury").getAsString()));
         accessor.setDefences(GuildResourceValues.valueOf(json.get("defences").getAsString()));
@@ -444,11 +462,11 @@ public class TerritoryUtils {
             int limit = resource.get("limit").getAsInt();
 
             GuildResource guildResource = switch (type) {
-                case "EMERALD" -> GuildResource.EMERALDS;
+                case "EMERALD" -> GuildResource.EMERALD;
                 case "ORE" -> GuildResource.ORE;
                 case "WOOD" -> GuildResource.WOOD;
                 case "FISH" -> GuildResource.FISH;
-                case "CROP" -> GuildResource.CROPS;
+                case "CROP" -> GuildResource.CROP;
                 default -> null;
             };
 
@@ -495,10 +513,10 @@ public class TerritoryUtils {
         // Start at HQ and use bfs to find distance to all territories.
         private void computeHQDistances(String territoryName) {
             try {
-                var startPoi = Models.Territory.getTerritoryPoiFromAdvancement(territoryName);
+                var startPoi = ((org.pots.potsmod.mixin.wynntils.TerritoryModelAccessor) (Object) Models.Territory).getTerritoryPoiMap().get(territoryName);
                 if (startPoi == null || startPoi.getTerritoryInfo() == null) return;
                 TerritoryInfo startTerr = startPoi.getTerritoryInfo();
-                String guild = startTerr.getGuildName();
+                String guild = startTerr.getGuildInfo().name();
                 if (guild == null || guild.isEmpty())
                     return;
                 Optional<String> HQName = getHQ(guild);
@@ -507,7 +525,7 @@ public class TerritoryUtils {
                 if (!territoryName.equals(HQName.get()) && cache.containsKey(HQName.get()))
                     return;
 
-                var hqPoi = Models.Territory.getTerritoryPoiFromAdvancement(HQName.get());
+                var hqPoi = ((org.pots.potsmod.mixin.wynntils.TerritoryModelAccessor) (Object) Models.Territory).getTerritoryPoiMap().get(HQName.get());
                 if (hqPoi == null || hqPoi.getTerritoryInfo() == null) return;
                 startTerr = hqPoi.getTerritoryInfo();
                 cache.put(HQName.get(), 0);
@@ -531,10 +549,10 @@ public class TerritoryUtils {
                             continue;
                         checked.add(connName);
 
-                        var connPoi = Models.Territory.getTerritoryPoiFromAdvancement(connName);
+                        var connPoi = ((org.pots.potsmod.mixin.wynntils.TerritoryModelAccessor) (Object) Models.Territory).getTerritoryPoiMap().get(connName);
                         if (connPoi == null || connPoi.getTerritoryInfo() == null) continue;
                         TerritoryInfo conn = connPoi.getTerritoryInfo();
-                        if (guild.equals(conn.getGuildName())) {
+                        if (guild.equals(conn.getGuildInfo().name())) {
                             cache.put(connName, dist + 1);
                             cnt--;
                             if (cnt <= 0)
@@ -581,7 +599,7 @@ public class TerritoryUtils {
                     return;
                 }
 
-                var hqPoi = Models.Territory.getTerritoryPoiFromAdvancement(HQName.get());
+                var hqPoi = ((org.pots.potsmod.mixin.wynntils.TerritoryModelAccessor) (Object) Models.Territory).getTerritoryPoiMap().get(HQName.get());
                 if (hqPoi == null || hqPoi.getTerritoryInfo() == null) return;
                 TerritoryInfo startTerr = hqPoi.getTerritoryInfo();
                 cache.put(HQName.get(), 1);
@@ -604,7 +622,7 @@ public class TerritoryUtils {
                             continue;
                         checked.add(connName);
 
-                        var connPoi = Models.Territory.getTerritoryPoiFromAdvancement(connName);
+                        var connPoi = ((org.pots.potsmod.mixin.wynntils.TerritoryModelAccessor) (Object) Models.Territory).getTerritoryPoiMap().get(connName);
                         if (connPoi == null || connPoi.getTerritoryInfo() == null) continue;
                         TerritoryInfo conn = connPoi.getTerritoryInfo();
                         cache.put(connName, time + 1);

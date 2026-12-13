@@ -319,7 +319,7 @@ public class WorldMapHudFeature extends Feature {
             }
 
             // 3. Territories
-            List<TerritoryPoi> pois = Models.Territory.getTerritoryPoisFromAdvancement();
+            java.util.Collection<TerritoryPoi> pois = Models.Territory.getTerritoryPois();
             if (pois != null) {
                 for (TerritoryPoi poi : pois) {
                     if (poi.getLocation() == null) continue;

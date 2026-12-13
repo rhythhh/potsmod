@@ -177,9 +177,8 @@ public class ConfigScreen extends Screen {
 
         float animProgress = (float) openAnim.getValue();
 
-        // Screen backdrop tint (warm dark potato ambiance)
-        int backdropAlpha = Math.clamp((int) (0x65 * animProgress), 0, 0x65);
-        g.fill(0, 0, width, height, (backdropAlpha << 24) | 0x140E0A);
+        // Blurred & darkened background like inventory
+        this.renderBackground(g, mouseX, mouseY, delta);
 
         g.pose().pushMatrix();
         if (animProgress < 1.0f) {
@@ -772,10 +771,10 @@ public class ConfigScreen extends Screen {
             if (mx >= tabStartX && mx <= tabStartX + tabAreaW) {
                 int tabX = tabStartX + (int) Math.round(tabScroll);
                 for (int i = 0; i < currentTabs.size(); i++) {
-                    String tabName = currentTabs.get(i);
+                    String tabName = (i == 0) ? "Potato GUI" : currentTabs.get(i);
                     int tw = font.width(GuiStyle.styled(tabName));
                     int curX = (i == 0) ? tabX + Math.round(evasiveTitleX) : tabX;
-                    if (mx >= curX && mx <= curX + tw) {
+                    if (mx >= curX - 4 && mx <= curX + tw + 4) {
                         org.pots.potsmod.util.ModSounds.playClick();
                         selectedTab = i;
                         scroll = scrollTarget = 0;

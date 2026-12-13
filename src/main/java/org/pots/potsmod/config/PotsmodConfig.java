@@ -115,6 +115,7 @@ public class PotsmodConfig {
         applyEnabledState(FeatureManager.getWorldMapHudFeature(), config.isWorldMapHudFeatureEnabled());
         applyEnabledState(FeatureManager.getInventoryCalculatorFeature(), config.isInventoryCalculatorEnabled());
         applyEnabledState(FeatureManager.getGuildWebhookFeature(), config.isGuildWebhooksFeatureEnabled());
+        // applyEnabledState(FeatureManager.getWarLogWebhookFeature(), config.isWarLogWebhookEnabled());
     }
 
     private static void applyEnabledState(Feature feature, boolean enabled) {

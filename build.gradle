@@ -32,6 +32,14 @@ dependencies {
     modImplementation "maven.modrinth:wynntils:v${project.wynntils_version}-fabric"
     modCompileOnly  "maven.modrinth:wynnextras:${project.wynnextras_version}"
     modImplementation("com.terraformersmc:modmenu:${project.modmenu_version}")
+
+    implementation "com.twelvemonkeys.imageio:imageio-webp:3.12.0"
+    include "com.twelvemonkeys.imageio:imageio-webp:3.12.0"
+    include "com.twelvemonkeys.imageio:imageio-core:3.12.0"
+    include "com.twelvemonkeys.imageio:imageio-metadata:3.12.0"
+    include "com.twelvemonkeys.common:common-image:3.12.0"
+    include "com.twelvemonkeys.common:common-io:3.12.0"
+    include "com.twelvemonkeys.common:common-lang:3.12.0"
     }
 
 processResources {

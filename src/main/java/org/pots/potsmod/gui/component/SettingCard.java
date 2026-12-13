@@ -101,6 +101,7 @@ public class SettingCard {
         if (setting instanceof StringSetting str) {
             int h = Math.max(14, font.lineHeight + 3);
             editBox = new EditBox(font, 0, 0, 70, h, GuiStyle.styled(title));
+            editBox.setMaxLength(512);
             editBox.setBordered(false);
             editBox.setHeight(h);
             editBox.setTextColor(0xFFFFFFFF);
@@ -179,6 +180,12 @@ public class SettingCard {
         int border = hovered ? ThemeTokens.CARD_BORDER_HOVER : ThemeTokens.CARD_BORDER;
 
         Render2D.shaderRoundedSurface(g, x, y, width, height, ThemeTokens.RADIUS_CARD, bg, border);
+        // Subtle 3D bevel highlight/shadow and hover accent bar
+        g.fill(x + 2, y + 1, x + width - 2, y + 2, 0x18FFFFFF);
+        g.fill(x + 2, y + height - 2, x + width - 2, y + height - 1, 0x30000000);
+        if (hovered) {
+            g.fill(x + 1, y + 4, x + 3, y + height - 4, org.pots.potsmod.gui.GuiStyle.configuredTheme(1.0).accentColor());
+        }
 
         int controlW = computeControlWidth(font);
         int maxTextW = Math.max(50, width - controlW - ThemeTokens.CARD_PADDING_X * 2 - 10);

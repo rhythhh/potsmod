@@ -42,12 +42,14 @@ public class PotsmodClient implements ClientModInitializer {
             FunctionManager.init();
         });
 
-        ClientReceiveMessageEvents.GAME.register((message, overlay) ->
-                org.pots.potsmod.features.GuildWebhookFeature.onGameChat(message, overlay)
-        );
+        ClientReceiveMessageEvents.GAME.register((message, overlay) -> {
+            org.pots.potsmod.features.territorymap.RevampedTerritoryMapScreen.onGameMessage(message);
+            org.pots.potsmod.features.GuildWebhookFeature.onGameChat(message, overlay);
+        });
 
         ClientReceiveMessageEvents.MODIFY_GAME.register((message, overlay) -> {
-            if (overlay || BackendManager.isDiscordMessage(message) || !GuildChatParser.looksLikeGuildChat(message)) {
+            if (overlay || !org.pots.potsmod.config.PotsmodConfig.getData().isCustomGuildChatRoleEnabled()
+                    || BackendManager.isDiscordMessage(message) || !GuildChatParser.looksLikeGuildChat(message)) {
                 return message;
             }
             var parsed = GuildChatParser.parse(message);
@@ -58,6 +60,12 @@ public class PotsmodClient implements ClientModInitializer {
             RankManager.RankInfo rank = RankManager.getByUsername(captured.username());
             if (rank == null) {
                 rank = RankManager.defaultPots(captured.username());
+            }
+            String customRole = org.pots.potsmod.config.PotsmodConfig.getData().getCustomGuildChatRoleText();
+            if (customRole != null && !customRole.isBlank()
+                    && net.minecraft.client.Minecraft.getInstance().getUser() != null
+                    && captured.username().equalsIgnoreCase(net.minecraft.client.Minecraft.getInstance().getUser().getName())) {
+                rank = new RankManager.RankInfo(rank.username(), customRole.trim(), rank.color1(), rank.color2());
             }
             var out = Component.empty();
             if (!message.getSiblings().isEmpty()) {

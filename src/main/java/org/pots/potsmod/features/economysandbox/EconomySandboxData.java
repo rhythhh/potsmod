@@ -157,7 +157,7 @@ public final class EconomySandboxData {
         ATTACK(
                 "Attack",
                 UpgradeCategory.TOWER,
-                GuildResource.CROPS,
+                GuildResource.CROP,
                 Items.RABBIT_HIDE,
                 "Increases the rate the tower does an attack",
                 "Attacks/s: +%s%%",
@@ -252,7 +252,7 @@ public final class EconomySandboxData {
         TOWER_AURA(
                 "Aura",
                 UpgradeCategory.BONUS,
-                GuildResource.CROPS,
+                GuildResource.CROP,
                 Items.ENDER_PEARL,
                 "Cast an outward-moving Aura from the Tower damaging players",
                 "Cooldown: %ss",
@@ -320,7 +320,7 @@ public final class EconomySandboxData {
         MOB_DAMAGE(
                 "Mob Damage",
                 UpgradeCategory.GUILD,
-                GuildResource.CROPS,
+                GuildResource.CROP,
                 Items.BLAZE_POWDER,
                 "Your guild will deal more damage to mobs in this territory",
                 "Mob Dmg: +%s%%",
@@ -360,7 +360,7 @@ public final class EconomySandboxData {
         XP_SEEKING(
                 "XP Seeking",
                 UpgradeCategory.SEEKING,
-                GuildResource.EMERALDS,
+                GuildResource.EMERALD,
                 Items.BOOK,
                 "Your guild will have a chance to find XP while holding this territory",
                 "Guild XP: +%s/h",
@@ -412,7 +412,7 @@ public final class EconomySandboxData {
         RESOURCE_STORAGE(
                 "Larger Resource Storage",
                 UpgradeCategory.STORAGE,
-                GuildResource.EMERALDS,
+                GuildResource.EMERALD,
                 Items.BREAD,
                 "Increases the storage limit for resources in this territory",
                 "Cap: +%s%%",
@@ -448,7 +448,7 @@ public final class EconomySandboxData {
         EFFICIENT_RESOURCES(
                 "Efficient Resources",
                 UpgradeCategory.PRODUCTION,
-                GuildResource.EMERALDS,
+                GuildResource.EMERALD,
                 Items.GOLDEN_PICKAXE,
                 "Increases the amount of resources this territory will produce",
                 "Res Bonus: +%s%%",
@@ -465,7 +465,7 @@ public final class EconomySandboxData {
         RESOURCE_RATE(
                 "Resource Rate",
                 UpgradeCategory.PRODUCTION,
-                GuildResource.EMERALDS,
+                GuildResource.EMERALD,
                 Items.MUSHROOM_STEM,
                 "Decreases the time needed to produce resources on this territory",
                 "Interval: %ss",
@@ -493,7 +493,7 @@ public final class EconomySandboxData {
         EMERALD_RATE(
                 "Emerald Rate",
                 UpgradeCategory.PRODUCTION,
-                GuildResource.CROPS,
+                GuildResource.CROP,
                 Items.EXPERIENCE_BOTTLE,
                 "Decreases the time needed to produce emeralds on this territory",
                 "Interval: %ss",

@@ -2,7 +2,7 @@ package org.pots.potsmod.features;
 
 import com.wynntils.core.components.Models;
 import com.wynntils.models.territories.TerritoryInfo;
-import com.wynntils.models.territories.profile.TerritoryProfile;
+import com.wynntils.models.territories.TerritoryInfo;
 import com.wynntils.models.territories.type.GuildResourceValues;
 import com.wynntils.screens.maps.GuildMapScreen;
 import com.wynntils.services.map.pois.TerritoryPoi;
@@ -137,7 +137,7 @@ public class DefenseColorOverlayFeature extends Feature {
         }
 
         TerritoryInfo info = poi.getTerritoryInfo();
-        String guildName = info != null ? info.getGuildName() : null;
+        String guildName = info != null ? info.getGuildInfo().name() : null;
 
         // Single left-click selection for connection highlights
         if (button == 0) {
@@ -202,7 +202,7 @@ public class DefenseColorOverlayFeature extends Feature {
             return;
         }
 
-        List<TerritoryPoi> pois = Models.Territory.getTerritoryPoisFromAdvancement();
+        java.util.Collection<TerritoryPoi> pois = Models.Territory.getTerritoryPois();
         if (pois == null || pois.isEmpty()) {
             return;
         }
@@ -212,13 +212,13 @@ public class DefenseColorOverlayFeature extends Feature {
         int borderThickness = config.getDefenseOverlayBorderThickness();
 
         for (TerritoryPoi poi : pois) {
-            TerritoryProfile profile = poi.getTerritoryProfile();
+            TerritoryInfo profile = poi.getTerritoryInfo();
             if (profile == null) {
                 continue;
             }
 
             TerritoryInfo info = poi.getTerritoryInfo();
-            String guildName = info != null ? info.getGuildName() : null;
+            String guildName = info != null ? info.getGuildInfo().name() : null;
             if (!allTerritoriesMode) {
                 if (guildName == null || !selectedGuilds.contains(guildName)) {
                     continue;
@@ -262,7 +262,7 @@ public class DefenseColorOverlayFeature extends Feature {
             return;
         }
 
-        List<TerritoryPoi> pois = Models.Territory.getTerritoryPoisFromAdvancement();
+        java.util.Collection<TerritoryPoi> pois = Models.Territory.getTerritoryPois();
         if (pois == null || pois.isEmpty()) {
             return;
         }
@@ -294,7 +294,7 @@ public class DefenseColorOverlayFeature extends Feature {
 
     private void renderConnectionHighlights(
             GuiGraphics guiGraphics,
-            List<TerritoryPoi> pois,
+            java.util.Collection<TerritoryPoi> pois,
             float mapCenterX,
             float mapCenterZ,
             float centerX,
@@ -318,7 +318,7 @@ public class DefenseColorOverlayFeature extends Feature {
         int borderThickness = config.getDefenseOverlayBorderThickness();
 
         for (TerritoryPoi poi : pois) {
-            TerritoryProfile profile = poi.getTerritoryProfile();
+            TerritoryInfo profile = poi.getTerritoryInfo();
             if (profile == null) {
                 continue;
             }

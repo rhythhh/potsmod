@@ -181,7 +181,7 @@ public class EconomySandboxState {
 
         double treasuryBonus = getTreasuryBonus(territoryName);
 
-        if (resource == GuildResource.EMERALDS) {
+        if (resource == GuildResource.EMERALD) {
             double effEm = EconomySandboxData.EMERALD_MODIFIERS.get(
                     terr.getUpgradeLevel(SandboxUpgrade.EFFICIENT_EMERALDS));
             double rateEm = EconomySandboxData.RATE_MODIFIERS.get(
@@ -203,7 +203,7 @@ public class EconomySandboxState {
             return 0;
         }
         boolean isHq = terr.isHq();
-        if (resource == GuildResource.EMERALDS) {
+        if (resource == GuildResource.EMERALD) {
             return EconomySandboxData.getEmeraldStorageCap(
                     terr.getUpgradeLevel(SandboxUpgrade.EMERALD_STORAGE), isHq);
         } else {
@@ -307,7 +307,7 @@ public class EconomySandboxState {
             boolean isHq = terr.isHq();
 
             // Emerald Storage: exact fa-rog formula minEms = (costs.emeralds + production.emeralds) / 60
-            long minEms = Math.round((getTerritoryUsage(name, GuildResource.EMERALDS) + getTerritoryProduction(name, GuildResource.EMERALDS)) / 60.0);
+            long minEms = Math.round((getTerritoryUsage(name, GuildResource.EMERALD) + getTerritoryProduction(name, GuildResource.EMERALD)) / 60.0);
             int bestEmLevel = 0;
             for (int lvl = 0; lvl <= SandboxUpgrade.EMERALD_STORAGE.getMaxLevel(); lvl++) {
                 if (EconomySandboxData.getEmeraldStorageCap(lvl, isHq) >= minEms) {
@@ -321,7 +321,7 @@ public class EconomySandboxState {
             // Resource Storage: exact fa-rog formula minRes = max((costs[res] + production[res]) / 60)
             long minRes = 0;
             for (GuildResource res : GuildResource.values()) {
-                if (res != GuildResource.EMERALDS) {
+                if (res != GuildResource.EMERALD) {
                     long needed = Math.round((getTerritoryUsage(name, res) + getTerritoryProduction(name, res)) / 60.0);
                     minRes = Math.max(minRes, needed);
                 }

@@ -2,7 +2,7 @@ package org.pots.potsmod.mixin.wynntils;
 
 import com.wynntils.core.components.Models;
 import com.wynntils.models.items.items.gui.TerritoryItem;
-import com.wynntils.models.territories.profile.TerritoryProfile;
+import com.wynntils.models.territories.TerritoryInfo;
 import com.wynntils.screens.territorymanagement.TerritoryManagementHolder;
 import com.wynntils.screens.territorymanagement.TerritoryManagementScreen;
 import com.wynntils.utils.colors.CustomColor;
@@ -149,7 +149,7 @@ public abstract class TerritoryManagementScreenMixin {
             TerritoryBase base = catalog.get(terrName);
             if (base == null || base.connections() == null) continue;
 
-            TerritoryProfile p1 = Models.Territory.getTerritoryProfile(terrName);
+            TerritoryInfo p1 = Models.Territory.getApiTerritoryInfo(terrName);
             if (p1 == null) continue;
 
             float x1 = MapRenderer.getRenderX((p1.getStartX() + p1.getEndX()) / 2, mapCenterX, centerX, zoomRenderScale);
@@ -163,7 +163,7 @@ public abstract class TerritoryManagementScreenMixin {
                 String pairKey = terrName.compareTo(connName) < 0 ? terrName + "<->" + connName : connName + "<->" + terrName;
                 if (!drawn.add(pairKey)) continue;
 
-                TerritoryProfile p2 = Models.Territory.getTerritoryProfile(connName);
+                TerritoryInfo p2 = Models.Territory.getApiTerritoryInfo(connName);
                 if (p2 == null) continue;
 
                 float x2 = MapRenderer.getRenderX((p2.getStartX() + p2.getEndX()) / 2, mapCenterX, centerX, zoomRenderScale);
@@ -201,7 +201,7 @@ public abstract class TerritoryManagementScreenMixin {
         TerritoryBase base = TerritoryBaseManager.getTerritory(hqName);
         if (base == null || base.connections() == null) return;
 
-        TerritoryProfile hqProf = Models.Territory.getTerritoryProfile(hqName);
+        TerritoryInfo hqProf = Models.Territory.getApiTerritoryInfo(hqName);
         if (hqProf == null) return;
 
         float alphaFactor = Math.min(1.0f, (zoomRenderScale - 0.25f) / 0.25f);
@@ -219,7 +219,7 @@ public abstract class TerritoryManagementScreenMixin {
         for (String connName : base.connections()) {
             if (!owned.contains(connName)) continue;
 
-            TerritoryProfile p2 = Models.Territory.getTerritoryProfile(connName);
+            TerritoryInfo p2 = Models.Territory.getApiTerritoryInfo(connName);
             if (p2 == null) continue;
 
             float cx2 = MapRenderer.getRenderX((p2.getStartX() + p2.getEndX()) / 2, mapCenterX, centerX, zoomRenderScale);

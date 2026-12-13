@@ -2,7 +2,6 @@ package org.pots.potsmod.config;
 
 import lombok.Getter;
 import lombok.Setter;
-import org.pots.potsmod.config.choices.GuiAnimationMode;
 import org.pots.potsmod.config.choices.RadianceOverlayMode;
 import org.pots.potsmod.config.choices.ShoutReplacement;
 import org.pots.potsmod.features.ConsuTextFeature;
@@ -22,12 +21,10 @@ public class PotsmodConfigData {
     private static final String DEFAULT_RADIANCE_SYNC_WORKER_URL = "https://radiancesync.wavelink.workers.dev";
     private String apiBase = "https://api.wynncraft.com/v3/";
 
-    private boolean autoUpdate = true;
     private String lastNotifiedVersion = "";
 
     private String clickGuiTheme = ThemeOption.DEFAULT.getKey();
     private String clickGuiFont = FontOption.MINECRAFT_DEFAULT.getKey();
-    private GuiAnimationMode clickGuiAnimation = GuiAnimationMode.NONE;
     private int animationTime = 1000;
     private float guiOpacity = 0.9f;
     private int customGuiBackground = 0x171A21;
@@ -47,15 +44,28 @@ public class PotsmodConfigData {
     private boolean territoryRouteFlowFeatureEnabled = true;
     private boolean defenseColorOverlayFeatureEnabled = true;
     private boolean customTerritoryMapEnabled = false;
+    private boolean wynntilsMapResourceIcons = true;
+    private float wynntilsMapResourceIconScale = 0.80f;
     private boolean customEconomyMenuEnabled = false;
     private int territoryColorMode = 0;
     private boolean worldMapHudFeatureEnabled = true;
     private boolean inventoryCalculatorEnabled = true;
     private boolean playerSizeEnabled = true;
+    private boolean playerSizeFirstPersonEnabled = false;
     private float playerSize = 1.0f;
+
+    private boolean customGuildChatRoleEnabled = true;
+    private String customGuildChatRoleText = "";
 
     private boolean guildWebhooksFeatureEnabled = true;
     private boolean guildBankWebhookEnabled = true;
+    private boolean warLogWebhookEnabled = false;
+    private String warLogWebhookUrl = "";
+    private boolean warLogIncludeTeam = true;
+
+    public void setWarLogWebhookUrl(String url) {
+        this.warLogWebhookUrl = url == null ? "" : url.trim();
+    }
     private String guildBankWebhookUrl = "";
     private boolean economyWebhookEnabled = true;
     private String economyWebhookUrl = "";
@@ -178,9 +188,6 @@ public class PotsmodConfigData {
         clickGuiTheme = ThemeOption.resolve(clickGuiTheme).getKey();
         clickGuiFont = FontOption.resolve(clickGuiFont).getKey();
 
-        if (clickGuiAnimation == null) {
-            clickGuiAnimation = GuiAnimationMode.NONE;
-        }
         if (shoutFilterMode == null) {
             shoutFilterMode = ShoutReplacement.COLLAPSE;
         }

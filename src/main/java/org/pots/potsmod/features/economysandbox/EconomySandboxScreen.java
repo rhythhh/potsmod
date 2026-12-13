@@ -8,7 +8,7 @@ package org.pots.potsmod.features.economysandbox;
 import org.pots.potsmod.PotsmodClient;
 import com.mojang.blaze3d.platform.cursor.CursorTypes;
 import com.wynntils.models.territories.TerritoryInfo;
-import com.wynntils.models.territories.profile.TerritoryProfile;
+import com.wynntils.models.territories.TerritoryInfo;
 import com.wynntils.models.territories.type.GuildResource;
 import com.wynntils.models.territories.type.TerritoryUpgrade;
 import com.wynntils.screens.maps.AbstractMapScreen;
@@ -154,7 +154,7 @@ public class EconomySandboxScreen extends AbstractMapScreen {
             updateMapCenter(lastMapCenterX, lastMapCenterZ);
             setZoomLevel(lastZoomLevel);
         } else if (sandboxState.getHqTerritory() != null) {
-            TerritoryProfile hqProfile = com.wynntils.core.components.Models.Territory.getTerritoryProfile(sandboxState.getHqTerritory());
+            TerritoryInfo hqProfile = com.wynntils.core.components.Models.Territory.getApiTerritoryInfo(sandboxState.getHqTerritory());
             if (hqProfile != null) {
                 updateMapCenter((hqProfile.getStartX() + hqProfile.getEndX()) / 2f, (hqProfile.getStartZ() + hqProfile.getEndZ()) / 2f);
             } else {
@@ -517,7 +517,7 @@ public class EconomySandboxScreen extends AbstractMapScreen {
             TerritoryBase base = entry.getValue();
             if (base == null || base.connections() == null) continue;
 
-            TerritoryProfile p1 = com.wynntils.core.components.Models.Territory.getTerritoryProfile(terrName);
+            TerritoryInfo p1 = com.wynntils.core.components.Models.Territory.getApiTerritoryInfo(terrName);
             if (p1 == null) continue;
 
             float x1 = MapRenderer.getRenderX((p1.getStartX() + p1.getEndX()) / 2, mapCenterX, centerX, zoomRenderScale);
@@ -526,7 +526,7 @@ public class EconomySandboxScreen extends AbstractMapScreen {
             for (String connName : base.connections()) {
                 String pairKey = terrName.compareTo(connName) < 0 ? terrName + "<->" + connName : connName + "<->" + terrName;
                 if (drawn.add(pairKey)) {
-                    TerritoryProfile p2 = com.wynntils.core.components.Models.Territory.getTerritoryProfile(connName);
+                    TerritoryInfo p2 = com.wynntils.core.components.Models.Territory.getApiTerritoryInfo(connName);
                     if (p2 == null) continue;
 
                     float x2 = MapRenderer.getRenderX((p2.getStartX() + p2.getEndX()) / 2, mapCenterX, centerX, zoomRenderScale);
@@ -561,7 +561,7 @@ public class EconomySandboxScreen extends AbstractMapScreen {
         String hoveredTerritory = null;
 
         for (String name : catalog.keySet()) {
-            TerritoryProfile profile = com.wynntils.core.components.Models.Territory.getTerritoryProfile(name);
+            TerritoryInfo profile = com.wynntils.core.components.Models.Territory.getApiTerritoryInfo(name);
             if (profile == null) continue;
 
             float x1 = MapRenderer.getRenderX(profile.getStartX(), mapCenterX, centerX, zoomRenderScale);
@@ -605,7 +605,7 @@ public class EconomySandboxScreen extends AbstractMapScreen {
                 addResourceIcons(prodIcons, RES_ORE, base.getProduction(GuildResource.ORE));
                 addResourceIcons(prodIcons, RES_WOOD, base.getProduction(GuildResource.WOOD));
                 addResourceIcons(prodIcons, RES_FISH, base.getProduction(GuildResource.FISH));
-                addResourceIcons(prodIcons, RES_CROPS, base.getProduction(GuildResource.CROPS));
+                addResourceIcons(prodIcons, RES_CROPS, base.getProduction(GuildResource.CROP));
             }
 
             // Check if territory is cut off (added but disconnected from HQ)
@@ -754,23 +754,23 @@ public class EconomySandboxScreen extends AbstractMapScreen {
         int x = 10;
         int y = 42;
 
-        int emeraldProduction = sandboxState.getOverallProduction(GuildResource.EMERALDS);
+        int emeraldProduction = sandboxState.getOverallProduction(GuildResource.EMERALD);
         int oreProduction = sandboxState.getOverallProduction(GuildResource.ORE);
         int woodProduction = sandboxState.getOverallProduction(GuildResource.WOOD);
         int fishProduction = sandboxState.getOverallProduction(GuildResource.FISH);
-        int cropsProduction = sandboxState.getOverallProduction(GuildResource.CROPS);
+        int cropsProduction = sandboxState.getOverallProduction(GuildResource.CROP);
 
-        int emeraldStorage = sandboxState.getOverallStorageMax(GuildResource.EMERALDS);
+        int emeraldStorage = sandboxState.getOverallStorageMax(GuildResource.EMERALD);
         int oreStorage = sandboxState.getOverallStorageMax(GuildResource.ORE);
         int woodStorage = sandboxState.getOverallStorageMax(GuildResource.WOOD);
         int fishStorage = sandboxState.getOverallStorageMax(GuildResource.FISH);
-        int cropsStorage = sandboxState.getOverallStorageMax(GuildResource.CROPS);
+        int cropsStorage = sandboxState.getOverallStorageMax(GuildResource.CROP);
 
-        long emeraldUsage = sandboxState.getOverallUsage(GuildResource.EMERALDS);
+        long emeraldUsage = sandboxState.getOverallUsage(GuildResource.EMERALD);
         long oreUsage = sandboxState.getOverallUsage(GuildResource.ORE);
         long woodUsage = sandboxState.getOverallUsage(GuildResource.WOOD);
         long fishUsage = sandboxState.getOverallUsage(GuildResource.FISH);
-        long cropsUsage = sandboxState.getOverallUsage(GuildResource.CROPS);
+        long cropsUsage = sandboxState.getOverallUsage(GuildResource.CROP);
 
         List<Component> lines = new ArrayList<>();
         lines.add(Component.literal("Guild Output").withStyle(ChatFormatting.WHITE, ChatFormatting.BOLD));
@@ -2363,7 +2363,7 @@ public class EconomySandboxScreen extends AbstractMapScreen {
         if (catalog == null) return null;
 
         for (String name : catalog.keySet()) {
-            TerritoryProfile profile = com.wynntils.core.components.Models.Territory.getTerritoryProfile(name);
+            TerritoryInfo profile = com.wynntils.core.components.Models.Territory.getApiTerritoryInfo(name);
             if (profile == null) continue;
 
             float x1 = MapRenderer.getRenderX(profile.getStartX(), mapCenterX, centerX, zoomRenderScale);
@@ -2384,7 +2384,7 @@ public class EconomySandboxScreen extends AbstractMapScreen {
     }
 
     private void centerOnTerritory(String name) {
-        TerritoryProfile p = com.wynntils.core.components.Models.Territory.getTerritoryProfile(name);
+        TerritoryInfo p = com.wynntils.core.components.Models.Territory.getApiTerritoryInfo(name);
         if (p != null) {
             updateMapCenter((p.getStartX() + p.getEndX()) / 2f, (p.getStartZ() + p.getEndZ()) / 2f);
         }
@@ -2583,7 +2583,7 @@ public class EconomySandboxScreen extends AbstractMapScreen {
     private void focusCameraOnHq() {
         String hqName = sandboxState.getHqTerritory();
         if (hqName != null) {
-            TerritoryProfile hqProfile = com.wynntils.core.components.Models.Territory.getTerritoryProfile(hqName);
+            TerritoryInfo hqProfile = com.wynntils.core.components.Models.Territory.getApiTerritoryInfo(hqName);
             if (hqProfile != null) {
                 targetMapCenterX = (hqProfile.getStartX() + hqProfile.getEndX()) / 2f;
                 targetMapCenterZ = (hqProfile.getStartZ() + hqProfile.getEndZ()) / 2f;

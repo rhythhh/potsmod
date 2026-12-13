@@ -28,6 +28,8 @@ public class OverlayManagerScreen extends Screen {
     private final Map<TextOverlay, OverlayState> originalStates = new HashMap<>();
 
     private TextOverlay draggingOverlay;
+    private boolean snapToGrid = false;
+    private boolean showDrawer = true;
     private double dragOffsetX;
     private double dragOffsetY;
     private boolean closeHandled;
@@ -38,7 +40,7 @@ public class OverlayManagerScreen extends Screen {
         this.parent = parent;
         this.overlays = overlays;
         for (TextOverlay overlay : overlays) {
-            originalStates.put(overlay, new OverlayState(overlay.getXOffset(), overlay.getYOffset(), overlay.getScale(), overlay.isEnabled()));
+            originalStates.put(overlay, new OverlayState(overlay.getXOffset(), overlay.getYOffset(), overlay.getScale(), overlay.isEnabled(), overlay.getAlignment()));
         }
     }
 
@@ -85,13 +87,48 @@ public class OverlayManagerScreen extends Screen {
     public void render(@NotNull GuiGraphics context, int mouseX, int mouseY, float delta) {
         GuiTheme theme = theme();
 
+        if (draggingOverlay != null) {
+            int cx = this.width / 2;
+            int cy = this.height / 2;
+            context.fill(cx, 0, cx + 1, this.height, 0x44FFFFFF);
+            context.fill(0, cy, this.width, cy + 1, 0x44FFFFFF);
+        }
+
         for (TextOverlay overlay : overlays) {
             renderPreview(context, overlay, mouseX, mouseY);
         }
 
+        TextOverlay active = draggingOverlay != null ? draggingOverlay : (overlays.isEmpty() ? null : overlays.getFirst());
+        if (active != null) {
+            String status = String.format("X: %d  Y: %d  Scale: %.2fx  Align: %s  [%s]  Snap(G): %s",
+                    active.getXOffset(), active.getYOffset(), active.getScale(),
+                    active.getAlignment().label(), active.isEnabled() ? "ON" : "OFF",
+                    snapToGrid ? "ON" : "OFF");
+            drawCenteredText(context, status, 10, theme.accentColor());
+        }
+
+        if (showDrawer && !overlays.isEmpty()) {
+            int drawerW = 140;
+            int drawerH = Math.min(this.height - 60, 22 + overlays.size() * 18);
+            context.fill(8, 28, 8 + drawerW, 28 + drawerH, Render2D.withAlpha(theme.background(), 210));
+            context.fill(8, 28, 8 + drawerW, 29, theme.accentColor());
+            context.drawString(this.font, GuiStyle.styled("Overlays (Tab)"), 14, 34, theme.textColor(), false);
+            for (int i = 0; i < overlays.size(); i++) {
+                TextOverlay ov = overlays.get(i);
+                int rowY = 50 + i * 18;
+                if (rowY + 14 > 28 + drawerH) break;
+                String label = previewText(ov);
+                if (label.length() > 14) label = label.substring(0, 13) + "…";
+                int c = ov.isEnabled() ? theme.textColor() : theme.trinaryText();
+                context.drawString(this.font, label, 14, rowY, c, false);
+                String state = ov.isEnabled() ? "ON" : "OFF";
+                context.drawString(this.font, state, 8 + drawerW - 26, rowY, ov.isEnabled() ? theme.accentColor() : theme.trinaryText(), false);
+            }
+        }
+
         String hintA = "Left-click and drag an overlay to move it.";
         String hintB = "Hover and scroll wheel/drag left corner to resize.";
-        String hintC = "Middle-click an overlay to toggle it on or off.";
+        String hintC = "Middle-click or H: toggle | Ctrl+Left/Right: align | R: reset";
 
         drawCenteredText(context, hintA, 8, theme.textColor());
         drawCenteredText(context, hintB, 20, theme.secondaryText());
@@ -293,7 +330,42 @@ public class OverlayManagerScreen extends Screen {
             overlay.setYOffset(state.offsetY());
             overlay.setScale(state.scale());
             overlay.setEnabled(state.enabled());
+            overlay.setAlignment(state.alignment());
         }
+    }
+
+    @Override
+    public boolean keyPressed(net.minecraft.client.input.KeyEvent input) {
+        TextOverlay target = draggingOverlay != null ? draggingOverlay : (overlays.isEmpty() ? null : overlays.getFirst());
+        if (target != null) {
+            int key = input.key();
+            if (input.hasControlDown() && (key == org.lwjgl.glfw.GLFW.GLFW_KEY_LEFT || key == org.lwjgl.glfw.GLFW.GLFW_KEY_RIGHT)) {
+                int delta = key == org.lwjgl.glfw.GLFW.GLFW_KEY_RIGHT ? 1 : -1;
+                target.setAlignment(target.getAlignment().step(delta));
+                return true;
+            }
+            if (key == org.lwjgl.glfw.GLFW.GLFW_KEY_H) {
+                target.setEnabled(!target.isEnabled());
+                return true;
+            }
+            if (key == org.lwjgl.glfw.GLFW.GLFW_KEY_G) {
+                snapToGrid = !snapToGrid;
+                return true;
+            }
+            if (key == org.lwjgl.glfw.GLFW.GLFW_KEY_TAB) {
+                showDrawer = !showDrawer;
+                return true;
+            }
+            if (key == org.lwjgl.glfw.GLFW.GLFW_KEY_R) {
+                target.setXOffset(0);
+                target.setYOffset(0);
+                target.setScale(1.0f);
+                target.setEnabled(true);
+                target.setAlignment(org.pots.potsmod.models.render.HudAlignment.CENTER);
+                return true;
+            }
+        }
+        return super.keyPressed(input);
     }
 
     private void adjustScale(TextOverlay overlay, float delta) {

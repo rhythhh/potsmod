@@ -47,6 +47,11 @@ public class FeatureManager {
     private static EconomySandboxFeature economySandboxFeature;
     @Getter
     private static GuildWebhookFeature guildWebhookFeature;
+    private static WarLogWebhookFeature warLogWebhookFeature;
+
+    public static WarLogWebhookFeature getWarLogWebhookFeature() {
+        return warLogWebhookFeature;
+    }
     @Getter
     private static NewestWorldSwitchFeature newestWorldSwitchFeature;
     @Getter
@@ -71,6 +76,7 @@ public class FeatureManager {
         inventoryCalculatorFeature = new InventoryCalculatorFeature();
         economySandboxFeature = new EconomySandboxFeature();
         guildWebhookFeature = new GuildWebhookFeature();
+        // warLogWebhookFeature = new WarLogWebhookFeature();
         newestWorldSwitchFeature = new NewestWorldSwitchFeature();
         customBindsFeature = new CustomBindsFeature();
 
@@ -93,6 +99,7 @@ public class FeatureManager {
                 inventoryCalculatorFeature,
                 economySandboxFeature,
                 guildWebhookFeature,
+                // warLogWebhookFeature,
                 newestWorldSwitchFeature,
                 customBindsFeature
         )) {

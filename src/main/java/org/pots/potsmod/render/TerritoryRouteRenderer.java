@@ -81,7 +81,7 @@ public final class TerritoryRouteRenderer {
     ) {
         List<Vector2f> mapPoints = new ArrayList<>(territoryNames.size());
         for (String territoryName : territoryNames) {
-            TerritoryPoi poi = Models.Territory.getTerritoryPoiFromAdvancement(territoryName);
+            TerritoryPoi poi = ((org.pots.potsmod.mixin.wynntils.TerritoryModelAccessor) (Object) Models.Territory).getTerritoryPoiMap().get(territoryName);
             if (poi == null) {
                 return List.of();
             }

@@ -11,7 +11,17 @@ public interface TextOverlay {
     void onHudRender(GuiGraphics drawContext, DeltaTracker tickCounter);
 
     default void drawCenteredText(GuiGraphics drawContext, Minecraft client, String text, int x, int y, int color) {
-        drawContext.drawString(client.font, text, x - client.font.width(text) / 2, y - client.font.lineHeight / 2, color, true);
+        drawAlignedText(drawContext, client, text, x, y, color);
+    }
+
+    default void drawAlignedText(GuiGraphics drawContext, Minecraft client, String text, int x, int y, int color) {
+        int textWidth = client.font.width(text);
+        int drawX = switch (getAlignment()) {
+            case LEFT -> x;
+            case CENTER -> x - textWidth / 2;
+            case RIGHT -> x - textWidth;
+        };
+        drawContext.drawString(client.font, text, drawX, y - client.font.lineHeight / 2, color, true);
     }
 
     default int getXOffset() {
@@ -40,5 +50,12 @@ public interface TextOverlay {
     }
 
     default void setEnabled(boolean enabled) {
+    }
+
+    default HudAlignment getAlignment() {
+        return HudAlignment.CENTER;
+    }
+
+    default void setAlignment(HudAlignment alignment) {
     }
 }

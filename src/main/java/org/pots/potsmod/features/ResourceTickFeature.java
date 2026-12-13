@@ -23,6 +23,16 @@ public class ResourceTickFeature extends Feature {
     private static final int RESOURCE_TICK_OFFSET_SECONDS = 2;
     @Getter
     private int currentMapTick = -1;
+    private long lastCalcTimeMs = 0L;
+
+    public int getCurrentMapTick() {
+        long now = System.currentTimeMillis();
+        if (currentMapTick <= 0 || now - lastCalcTimeMs > 2000L) {
+            currentMapTick = calcMapTick();
+            lastCalcTimeMs = now;
+        }
+        return currentMapTick;
+    }
     private Instant lastResTick = null;
     @Getter
     private ResourceTickOverlay resTickOverlay;
@@ -43,20 +53,22 @@ public class ResourceTickFeature extends Feature {
     }
 
     private int calcMapTick() {
-        List<TerritoryPoi> territoryPois = Models.Territory.getTerritoryPoisFromAdvancement();
+        java.util.Collection<TerritoryPoi> territoryPois = Models.Territory.getTerritoryPois();
         List<Integer> mapTicks = new ArrayList<>();
         Instant oneMinuteAgo = Instant.now().minusSeconds(60);
 
         for (TerritoryPoi poi : territoryPois) {
+            if (poi == null)
+                continue;
             TerritoryInfo territoryInfo = poi.getTerritoryInfo();
             if (territoryInfo == null)
                 continue;
-            if (poi.getTerritoryProfile().getAcquired().isAfter(oneMinuteAgo))
+            if (territoryInfo.getAcquired() != null && territoryInfo.getAcquired().isAfter(oneMinuteAgo))
                 continue;
             if (territoryInfo.isHeadquarters())
                 continue;
 
-            int emeraldGeneration = territoryInfo.getGeneration(GuildResource.EMERALDS);
+            int emeraldGeneration = territoryInfo.getGeneration(GuildResource.EMERALD);
             if (emeraldGeneration < 250000)
                 continue;
 
@@ -72,7 +84,7 @@ public class ResourceTickFeature extends Feature {
             if (hasResourceProductionBuff)
                 continue;
 
-            CappedValue emeraldStorage = territoryInfo.getStorage(GuildResource.EMERALDS);
+            CappedValue emeraldStorage = territoryInfo.getStorage(GuildResource.EMERALD);
             if (emeraldStorage == null || emeraldStorage.max() < 6000)
                 continue;
             int resourceStorageLevel = TerritoryUtils.getResStorageLevel(territoryInfo);

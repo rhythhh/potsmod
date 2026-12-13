@@ -6,7 +6,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.wynntils.core.components.Models;
 import com.wynntils.models.territories.TerritoryInfo;
-import com.wynntils.models.territories.profile.TerritoryProfile;
+import com.wynntils.models.territories.TerritoryInfo;
 import com.wynntils.services.map.pois.TerritoryPoi;
 import lombok.Getter;
 import org.pots.potsmod.PotsmodClient;
@@ -79,26 +79,21 @@ public class TerritoryApiFeature extends Feature {
         TerritoryModelAccessor territoryModelAccessor = (TerritoryModelAccessor) (Object) (Models.Territory);
 
         Map<String, TerritoryInfo> tempInfoMap = new HashMap<>();
-        Map<String, TerritoryProfile> tempProfileMap = new HashMap<>();
+        Map<String, TerritoryInfo> tempProfileMap = new HashMap<>();
 
         for (Map.Entry<String, JsonElement> entry : json.getAsJsonObject().entrySet()) {
             JsonObject territoryObject = entry.getValue().getAsJsonObject();
             territoryObject.addProperty("name", entry.getKey());
-            Gson territoryProfileGson = territoryModelAccessor.getTerritoryProfileGson();
-            TerritoryProfile territoryProfile = territoryProfileGson.fromJson(territoryObject, TerritoryProfile.class);
-            tempProfileMap.put(entry.getKey(), territoryProfile);
 
             TerritoryInfo territoryInfo = TerritoryUtils.territoryInfoFromJson(entry.getValue().getAsJsonObject());
             tempInfoMap.put(entry.getKey(), territoryInfo);
         }
 
-        territoryModelAccessor.setTerritoryProfileMap(tempProfileMap);
-
         var territoryPoiMap = territoryModelAccessor.getTerritoryPoiMap();
         for (Map.Entry<String, TerritoryInfo> entry : tempInfoMap.entrySet()) {
-            TerritoryProfile territoryProfile = Models.Territory.getTerritoryProfile(entry.getKey());
+            TerritoryInfo territoryProfile = Models.Territory.getApiTerritoryInfo(entry.getKey());
             if (territoryProfile != null) {
-                territoryPoiMap.put(entry.getKey(), new TerritoryPoi(() -> Models.Territory.getTerritoryProfile(entry.getKey()), entry.getValue()));
+                territoryPoiMap.put(entry.getKey(), new TerritoryPoi(entry.getValue()));
             }
         }
 

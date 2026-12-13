@@ -2,7 +2,6 @@ package org.pots.potsmod.config;
 
 import lombok.experimental.UtilityClass;
 import net.minecraft.client.Minecraft;
-import org.pots.potsmod.config.choices.GuiAnimationMode;
 import org.pots.potsmod.config.choices.RadianceOverlayMode;
 import org.pots.potsmod.config.choices.SettingCategory;
 import org.pots.potsmod.config.choices.ShoutReplacement;
@@ -55,6 +54,7 @@ final class PotsmodConfigSections {
                 PotsmodConfigSections::territoryBoxesSection,
                 PotsmodConfigSections::consumableLabelsSection,
                 PotsmodConfigSections::towerEhpSection,
+                // PotsmodConfigSections::warLogWebhookSection,
                 PotsmodConfigSections::radianceSyncSection
         );
     }
@@ -65,6 +65,7 @@ final class PotsmodConfigSections {
                 PotsmodConfigSections::chatEncryptionSection,
                 PotsmodConfigSections::autoStreamSection,
                 PotsmodConfigSections::shoutFilterSection,
+                PotsmodConfigSections::customGuildChatRoleSection,
                 PotsmodConfigSections::playerSizeSection
         );
     }
@@ -73,6 +74,26 @@ final class PotsmodConfigSections {
         return Arrays.stream(factories)
                 .map(factory -> factory.create(category))
                 .toList();
+    }
+
+    private static SettingSection customGuildChatRoleSection(SettingCategory category) {
+        return SettingSection.standard(
+                "custom_guild_chat_role",
+                "Guild Chat Custom Role",
+                "Toggle and customize your role tag in guild chat.",
+                category,
+                () -> config().isCustomGuildChatRoleEnabled(),
+                value -> config().setCustomGuildChatRoleEnabled(value),
+                List.of(
+                        string(
+                                "custom_guild_chat_role_text",
+                                "Custom Role Text",
+                                "Custom role tag shown for your name in guild chat (leave blank for default).",
+                                PotsmodConfigData::getCustomGuildChatRoleText,
+                                PotsmodConfigData::setCustomGuildChatRoleText
+                        )
+                )
+        );
     }
 
     private static SettingSection playerSizeSection(SettingCategory category) {
@@ -98,6 +119,13 @@ final class PotsmodConfigSections {
                                     cfg.setPlayerSize(value);
                                     org.pots.potsmod.managers.BackendManager.syncPlayerSize();
                                 }
+                        ),
+                        bool(
+                                "player_size_first_person",
+                                "First-Person View Size",
+                                "Scale your first-person view/hand size based on your Character Size.",
+                                PotsmodConfigData::isPlayerSizeFirstPersonEnabled,
+                                PotsmodConfigData::setPlayerSizeFirstPersonEnabled
                         )
                 )
         );
@@ -112,7 +140,6 @@ final class PotsmodConfigSections {
                 null,
                 null,
                 List.of(
-                        bool("auto_update", "Auto Update", "Automatically download and update the mod to the latest version on restart.", PotsmodConfigData::isAutoUpdate, PotsmodConfigData::setAutoUpdate),
                         string("api_base", "API URL", "Base Wynncraft API URL.", PotsmodConfigData::getApiBase, PotsmodConfigData::setApiBase)
                 )
         );
@@ -128,7 +155,9 @@ final class PotsmodConfigSections {
                 null,
                 List.of(
                         bool("enabled", "Enable Custom Territory Map", "Use custom revamped territory map instead of Wynntils default map.", PotsmodConfigData::isCustomTerritoryMapEnabled, PotsmodConfigData::setCustomTerritoryMapEnabled),
-                        bool("custom_economy_menu", "Custom Economy Menu", "Adds custom animations and visual tweaks to the economy menu.", PotsmodConfigData::isCustomEconomyMenuEnabled, PotsmodConfigData::setCustomEconomyMenuEnabled)
+                        bool("custom_economy_menu", "Custom Economy Menu", "Adds custom animations and visual tweaks to the economy menu.", PotsmodConfigData::isCustomEconomyMenuEnabled, PotsmodConfigData::setCustomEconomyMenuEnabled),
+                        bool("wynntils_resource_icons", "Wynntils Map Resource Icons", "Show produced resource icons at the bottom middle of territory tiles on Wynntils' Guild Map.", PotsmodConfigData::isWynntilsMapResourceIcons, PotsmodConfigData::setWynntilsMapResourceIcons),
+                        floating("wynntils_resource_icon_scale", "Resource Icon Size", "Scale multiplier for territory resource icons on Wynntils' Guild Map.", 0.5f, 2.5f, PotsmodConfigData::getWynntilsMapResourceIconScale, PotsmodConfigData::setWynntilsMapResourceIconScale)
                 )
         );
     }
@@ -177,7 +206,6 @@ final class PotsmodConfigSections {
                 null,
                 List.of(
                         choice("click_gui_font", "GUI Font", "Font used in the Click GUI.", PotsmodConfigData::getClickGuiFont, PotsmodConfigData::setClickGuiFont, FontOption.keys(), FontOption::labelFor),
-                        choice("click_gui_animation", "GUI Animation", "Opening and closing effect for the Click GUI.", PotsmodConfigData::getClickGuiAnimation, PotsmodConfigData::setClickGuiAnimation, GuiAnimationMode.class),
                         integer("animation_time", "Animation Time", "Time for config animation.", 100, 2000, PotsmodConfigData::getAnimationTime, PotsmodConfigData::setAnimationTime),
                         floating("gui_opacity", "GUI Opacity", "Overall background transparency.", 0.1f, 1.0f, PotsmodConfigData::getGuiOpacity, PotsmodConfigData::setGuiOpacity)
                 )
@@ -386,6 +414,21 @@ final class PotsmodConfigSections {
                         floating("label_scale", "Label Scale", "Overlay text scale.", 0.25f, 2.5f, PotsmodConfigData::getIdScale, PotsmodConfigData::setIdScale),
                         integer("label_x_offset", "Label X Offset", "Horizontal label offset.", -16, 16, PotsmodConfigData::getIdXOffset, PotsmodConfigData::setIdXOffset),
                         integer("label_y_offset", "Label Y Offset", "Vertical label offset.", -16, 16, PotsmodConfigData::getIdYOffset, PotsmodConfigData::setIdYOffset)
+                )
+        );
+    }
+
+    private static SettingSection warLogWebhookSection(SettingCategory category) {
+        return featureSection(
+                "war_log_webhook",
+                "War Log Webhook",
+                "Automatically relay Wynntils tower stats and war team to a Discord webhook.",
+                category,
+                PotsmodConfigData::isWarLogWebhookEnabled,
+                PotsmodConfigData::setWarLogWebhookEnabled,
+                List.of(
+                        string("war_log_webhook_url", "Discord Webhook URL", "https://discord.com/api/webhooks/... (stored locally only).", PotsmodConfigData::getWarLogWebhookUrl, PotsmodConfigData::setWarLogWebhookUrl),
+                        bool("war_log_include_team", "Include War Team", "Read the war scoreboard to include the team list.", PotsmodConfigData::isWarLogIncludeTeam, PotsmodConfigData::setWarLogIncludeTeam)
                 )
         );
     }

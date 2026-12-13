@@ -4,11 +4,15 @@
  */
 package org.pots.potsmod.features.territorymap;
 
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
 import org.pots.potsmod.PotsmodClient;
 import com.wynntils.core.components.Models;
 import org.pots.potsmod.models.defense.DefenseEstimate;
 import com.wynntils.models.territories.TerritoryInfo;
-import com.wynntils.models.territories.profile.TerritoryProfile;
+import com.wynntils.models.territories.TerritoryInfo;
 import com.wynntils.models.territories.type.GuildResource;
 import com.wynntils.models.territories.type.GuildResourceValues;
 import com.wynntils.models.territories.type.TerritoryUpgrade;
@@ -329,7 +333,7 @@ public class RevampedTerritoryMapScreen extends AbstractMapScreen {
             TerritoryInfo info = getTerritoryInfo(terrName);
             if (info == null || !info.isHeadquarters()) continue;
 
-            TerritoryProfile hqProf = Models.Territory.getTerritoryProfile(terrName);
+            TerritoryInfo hqProf = Models.Territory.getApiTerritoryInfo(terrName);
             if (hqProf == null) continue;
 
             float hqMinX = MapRenderer.getRenderX(Math.min(hqProf.getStartX(), hqProf.getEndX()), mapCenterX, centerX, zoomRenderScale);
@@ -341,7 +345,7 @@ public class RevampedTerritoryMapScreen extends AbstractMapScreen {
             float cz1 = (hqMinZ + hqMaxZ) / 2.0f;
 
             for (String connName : base.connections()) {
-                TerritoryProfile p2 = Models.Territory.getTerritoryProfile(connName);
+                TerritoryInfo p2 = Models.Territory.getApiTerritoryInfo(connName);
                 if (p2 == null) continue;
 
                 float cx2 = MapRenderer.getRenderX((p2.getStartX() + p2.getEndX()) / 2, mapCenterX, centerX, zoomRenderScale);
@@ -408,7 +412,7 @@ public class RevampedTerritoryMapScreen extends AbstractMapScreen {
             TerritoryBase base = entry.getValue();
             if (base == null || base.connections() == null) continue;
 
-            TerritoryProfile p1 = Models.Territory.getTerritoryProfile(terrName);
+            TerritoryInfo p1 = Models.Territory.getApiTerritoryInfo(terrName);
             if (p1 == null) continue;
 
             float x1 = MapRenderer.getRenderX((p1.getStartX() + p1.getEndX()) / 2, mapCenterX, centerX, zoomRenderScale);
@@ -432,7 +436,7 @@ public class RevampedTerritoryMapScreen extends AbstractMapScreen {
                         continue;
                     }
 
-                    TerritoryProfile p2 = Models.Territory.getTerritoryProfile(connName);
+                    TerritoryInfo p2 = Models.Territory.getApiTerritoryInfo(connName);
                     if (p2 == null) continue;
 
                     float x2 = MapRenderer.getRenderX((p2.getStartX() + p2.getEndX()) / 2, mapCenterX, centerX, zoomRenderScale);
@@ -460,16 +464,17 @@ public class RevampedTerritoryMapScreen extends AbstractMapScreen {
     private String renderTerritoryBoxes(GuiGraphics g, int mouseX, int mouseY) {
         String hoveredTerritory = null;
 
-        List<TerritoryPoi> pois = Models.Territory.getTerritoryPoisFromAdvancement();
+        java.util.Collection<TerritoryPoi> pois = Models.Territory.getTerritoryPois();
         if (pois == null) return null;
 
         boolean isZoomedOut75 = zoomRenderScale < 0.28f; // 75-100% zoomed out
 
         for (TerritoryPoi poi : pois) {
             String name = poi.getName();
-            TerritoryProfile profile = poi.getTerritoryProfile();
+            TerritoryInfo profile = poi.getTerritoryInfo();
             if (profile == null) continue;
-            TerritoryInfo info = poi.getTerritoryInfo();
+            TerritoryInfo info = getTerritoryInfo(name);
+            if (info == null) info = profile;
 
             // Filtering
             if (defenseFilter != null) {
@@ -507,9 +512,12 @@ public class RevampedTerritoryMapScreen extends AbstractMapScreen {
 
             boolean isHq = info != null && info.isHeadquarters();
 
-            String guildName = (info != null && info.getGuildName() != null && !info.getGuildName().isEmpty())
-                    ? info.getGuildName()
-                    : profile.getGuild();
+            String recentGuild = getRecentCaptureGuild(name);
+            String guildName = (recentGuild != null && !recentGuild.isEmpty())
+                    ? recentGuild
+                    : ((info != null && info.getGuildInfo().name() != null && !info.getGuildInfo().name().isEmpty())
+                            ? info.getGuildInfo().name()
+                            : profile.getGuild());
             CustomColor guildColor = guildName != null ? Models.Guild.getColor(guildName) : CommonColors.WHITE;
             if (guildColor == null) guildColor = CommonColors.WHITE;
             int guildRgb = guildColor.asInt() & 0x00FFFFFF;
@@ -594,9 +602,11 @@ public class RevampedTerritoryMapScreen extends AbstractMapScreen {
             // Territory Label: Owning Guild Tag OR Territory Name Abbreviation (Toggle Mode)
             String tag = showTerritoryAbbreviation
                     ? getTerritoryAbbreviation(name)
-                    : ((info != null && info.getGuildPrefix() != null && !info.getGuildPrefix().isEmpty())
-                            ? info.getGuildPrefix()
-                            : profile.getGuildPrefix());
+                    : ((recentGuild != null && !recentGuild.isEmpty())
+                            ? recentGuild
+                            : ((info != null && info.getGuildInfo().prefix() != null && !info.getGuildInfo().prefix().isEmpty())
+                                    ? info.getGuildInfo().prefix()
+                                    : profile.getGuildInfo().prefix()));
 
             if (tag == null || tag.isEmpty()) {
                 tag = getTerritoryAbbreviation(name);
@@ -716,7 +726,7 @@ public class RevampedTerritoryMapScreen extends AbstractMapScreen {
     private static void collectResourceIcons(List<Identifier> list, TerritoryBase base, TerritoryInfo info) {
         if (base != null) {
             // 1. Emerald icon ONLY for cities (cities in Wynncraft have base emerald production >= 18000)
-            if (base.getProduction(GuildResource.EMERALDS) >= 18000) {
+            if (base.getProduction(GuildResource.EMERALD) >= 18000) {
                 list.add(RES_EMERALDS);
             }
 
@@ -724,16 +734,16 @@ public class RevampedTerritoryMapScreen extends AbstractMapScreen {
             addMaterialIcon(list, RES_ORE, base.getProduction(GuildResource.ORE));
             addMaterialIcon(list, RES_WOOD, base.getProduction(GuildResource.WOOD));
             addMaterialIcon(list, RES_FISH, base.getProduction(GuildResource.FISH));
-            addMaterialIcon(list, RES_CROPS, base.getProduction(GuildResource.CROPS));
+            addMaterialIcon(list, RES_CROPS, base.getProduction(GuildResource.CROP));
         } else if (info != null && info.getGenerators() != null) {
-            int em = info.getGenerators().getOrDefault(GuildResource.EMERALDS, 0);
+            int em = info.getGenerators().getOrDefault(GuildResource.EMERALD, 0);
             if (em >= 18000) {
                 list.add(RES_EMERALDS);
             }
             addMaterialIcon(list, RES_ORE, info.getGenerators().getOrDefault(GuildResource.ORE, 0));
             addMaterialIcon(list, RES_WOOD, info.getGenerators().getOrDefault(GuildResource.WOOD, 0));
             addMaterialIcon(list, RES_FISH, info.getGenerators().getOrDefault(GuildResource.FISH, 0));
-            addMaterialIcon(list, RES_CROPS, info.getGenerators().getOrDefault(GuildResource.CROPS, 0));
+            addMaterialIcon(list, RES_CROPS, info.getGenerators().getOrDefault(GuildResource.CROP, 0));
         }
     }
 
@@ -750,11 +760,11 @@ public class RevampedTerritoryMapScreen extends AbstractMapScreen {
     private static Identifier getResourceIcon(GuildResource res) {
         if (res == null) return null;
         return switch (res) {
-            case EMERALDS -> RES_EMERALDS;
+            case EMERALD -> RES_EMERALDS;
             case ORE -> RES_ORE;
             case WOOD -> RES_WOOD;
             case FISH -> RES_FISH;
-            case CROPS -> RES_CROPS;
+            case CROP -> RES_CROPS;
         };
     }
 
@@ -820,7 +830,7 @@ public class RevampedTerritoryMapScreen extends AbstractMapScreen {
     // --- Territory Hover Tooltip ---
     private void renderTerritoryTooltip(GuiGraphics g, String terrName, int mouseX, int mouseY) {
         List<Component> lines = new ArrayList<>();
-        TerritoryProfile profile = Models.Territory.getTerritoryProfile(terrName);
+        TerritoryInfo profile = Models.Territory.getApiTerritoryInfo(terrName);
         TerritoryInfo info = getTerritoryInfo(terrName);
 
         boolean isHq = info != null && info.isHeadquarters();
@@ -830,12 +840,12 @@ public class RevampedTerritoryMapScreen extends AbstractMapScreen {
         lines.add(Component.literal(terrName).withStyle(nameStyle, ChatFormatting.BOLD));
 
         // 2. Guild Name & Tag (Aligned with territory name: Golden Guild Name, Gray Tag)
-        String guildName = (info != null && info.getGuildName() != null && !info.getGuildName().isEmpty())
-                ? info.getGuildName()
+        String guildName = (info != null && info.getGuildInfo().name() != null && !info.getGuildInfo().name().isEmpty())
+                ? info.getGuildInfo().name()
                 : (profile != null ? profile.getGuild() : null);
-        String guildPrefix = (info != null && info.getGuildPrefix() != null && !info.getGuildPrefix().isEmpty())
-                ? info.getGuildPrefix()
-                : (profile != null ? profile.getGuildPrefix() : null);
+        String guildPrefix = (info != null && info.getGuildInfo().prefix() != null && !info.getGuildInfo().prefix().isEmpty())
+                ? info.getGuildInfo().prefix()
+                : (profile != null ? profile.getGuildInfo().prefix() : null);
 
         if (guildName != null && !guildName.isEmpty()) {
             var guildComp = Component.literal(guildName).withStyle(ChatFormatting.GOLD);
@@ -988,7 +998,7 @@ public class RevampedTerritoryMapScreen extends AbstractMapScreen {
 
     private static TerritoryInfo getTerritoryInfo(String name) {
         try {
-            TerritoryPoi poi = Models.Territory.getTerritoryPoiFromAdvancement(name);
+            TerritoryPoi poi = ((org.pots.potsmod.mixin.wynntils.TerritoryModelAccessor) (Object) Models.Territory).getTerritoryPoiMap().get(name);
             if (poi != null && poi.getTerritoryInfo() != null) return poi.getTerritoryInfo();
         } catch (Throwable ignored) {}
         try {
@@ -997,13 +1007,49 @@ public class RevampedTerritoryMapScreen extends AbstractMapScreen {
         return null;
     }
 
+    private static final Pattern TERRITORY_CAPTURE_PATTERN = Pattern.compile(
+            "\\[([^\\]]+)]\\s+(?:has\\s+)?captured\\s+the\\s+territory\\s+(.+?)\\."
+    );
+    private static final long CAPTURE_OVERRIDE_TTL_MS = 5 * 60 * 1000L;
+    private static final Map<String, CaptureOverride> recentCaptures = new ConcurrentHashMap<>();
+
+    private record CaptureOverride(String guildName, long timestampMs) {}
+
+    public static void onGameMessage(Component message) {
+        if (message == null) return;
+        String clean = ChatFormatting.stripFormatting(message.getString());
+        if (clean == null || clean.isBlank()) return;
+        Matcher m = TERRITORY_CAPTURE_PATTERN.matcher(clean);
+        if (m.find()) {
+            String guild = m.group(1).trim();
+            String territory = m.group(2).trim();
+            if (!guild.isEmpty() && !territory.isEmpty()) {
+                recentCaptures.put(territory, new CaptureOverride(guild, System.currentTimeMillis()));
+            }
+        }
+    }
+
+    private static String getRecentCaptureGuild(String territoryName) {
+        CaptureOverride override = recentCaptures.get(territoryName);
+        if (override == null) return null;
+        if (System.currentTimeMillis() - override.timestampMs() > CAPTURE_OVERRIDE_TTL_MS) {
+            recentCaptures.remove(territoryName, override);
+            return null;
+        }
+        return override.guildName();
+    }
+
     private static String getGuildName(String name) {
+        String recent = getRecentCaptureGuild(name);
+        if (recent != null && !recent.isEmpty()) {
+            return recent;
+        }
         try {
             TerritoryInfo info = getTerritoryInfo(name);
-            if (info != null && info.getGuildName() != null && !info.getGuildName().isEmpty()) {
-                return info.getGuildName();
+            if (info != null && info.getGuildInfo().name() != null && !info.getGuildInfo().name().isEmpty()) {
+                return info.getGuildInfo().name();
             }
-            TerritoryProfile profile = Models.Territory.getTerritoryProfile(name);
+            TerritoryInfo profile = Models.Territory.getApiTerritoryInfo(name);
             if (profile != null) return profile.getGuild();
         } catch (Throwable ignored) {}
         return null;
@@ -1027,7 +1073,7 @@ public class RevampedTerritoryMapScreen extends AbstractMapScreen {
         }
     }
 
-    public static String formatHeldTimer(TerritoryProfile profile) {
+    public static String formatHeldTimer(TerritoryInfo profile) {
         if (profile == null) return null;
         java.time.Instant acquired = profile.getAcquired();
         if (acquired == null) {

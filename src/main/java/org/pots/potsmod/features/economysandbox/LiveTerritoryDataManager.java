@@ -109,7 +109,7 @@ public final class LiveTerritoryDataManager {
                     isHq = true;
                 } else {
                     try {
-                        TerritoryPoi poi = Models.Territory.getTerritoryPoiFromAdvancement(name);
+                        TerritoryPoi poi = ((org.pots.potsmod.mixin.wynntils.TerritoryModelAccessor) (Object) Models.Territory).getTerritoryPoiMap().get(name);
                         if (poi != null && poi.getTerritoryInfo() != null && poi.getTerritoryInfo().isHeadquarters()) {
                             isHq = true;
                         }
@@ -129,7 +129,7 @@ public final class LiveTerritoryDataManager {
             // 2. Exact Treasury Tier from Wynncraft advancement data if not in API cache
             if (tier == null) {
                 try {
-                    TerritoryPoi poi = Models.Territory.getTerritoryPoiFromAdvancement(name);
+                    TerritoryPoi poi = ((org.pots.potsmod.mixin.wynntils.TerritoryModelAccessor) (Object) Models.Territory).getTerritoryPoiMap().get(name);
                     if (poi != null && poi.getTerritoryInfo() != null && poi.getTerritoryInfo().getTreasury() != null) {
                         GuildResourceValues tr = poi.getTerritoryInfo().getTreasury();
                         tier = switch (tr) {
@@ -287,7 +287,7 @@ public final class LiveTerritoryDataManager {
 
             if (tier == null) {
                 try {
-                    TerritoryPoi poi = Models.Territory.getTerritoryPoiFromAdvancement(name);
+                    TerritoryPoi poi = ((org.pots.potsmod.mixin.wynntils.TerritoryModelAccessor) (Object) Models.Territory).getTerritoryPoiMap().get(name);
                     if (poi != null && poi.getTerritoryInfo() != null && poi.getTerritoryInfo().getTreasury() != null) {
                         GuildResourceValues gv = poi.getTerritoryInfo().getTreasury();
                         tier = switch (gv) {

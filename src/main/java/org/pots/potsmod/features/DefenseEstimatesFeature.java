@@ -18,10 +18,16 @@ import java.util.Map;
 
 public class DefenseEstimatesFeature extends Feature {
     private final Map<String, DefenseEstimate> estimateCache = new HashMap<>(16);
+    private int lastCachedMapTick = -1;
 
     private DefenseEstimate estimate(String territoryName, TerritoryInfo territoryInfo) {
         if (territoryInfo == null) {
             return DefenseEstimate.EMPTY;
+        }
+        int currentMapTick = org.pots.potsmod.util.TerritoryUtils.getMapTick();
+        if (currentMapTick != lastCachedMapTick) {
+            estimateCache.clear();
+            lastCachedMapTick = currentMapTick;
         }
         DefenseEstimate cached = estimateCache.get(territoryName);
         if (cached != null) {
@@ -29,7 +35,9 @@ public class DefenseEstimatesFeature extends Feature {
         }
 
         DefenseEstimate estimate = DefenseEstimateUtils.estimate(territoryName, territoryInfo);
-        estimateCache.put(territoryName, estimate);
+        if (estimate != DefenseEstimate.EMPTY) {
+            estimateCache.put(territoryName, estimate);
+        }
         return estimate;
     }
 
