@@ -1,47 +1,54 @@
 package org.pots.potsmod.mixin.wynntils;
 
 import com.wynntils.screens.maps.AbstractMapScreen;
+import com.wynntils.screens.maps.widgets.MapButton;
 import com.wynntils.services.map.pois.Poi;
+import java.util.List;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.gen.Accessor;
 import org.spongepowered.asm.mixin.gen.Invoker;
 
-@Mixin(AbstractMapScreen.class)
+@Mixin({AbstractMapScreen.class})
 public interface AbstractMapScreenAccessor {
+   @Accessor("mapButtons")
+   List<MapButton> potsmodMapButtons();
 
-    @Accessor("mapCenterX")
-    float getMapCenterX();
+   @Invoker("isMouseOverZoomHandle")
+   boolean potsmodOverZoomHandle(double var1, double var3);
 
-    @Accessor("mapCenterZ")
-    float getMapCenterZ();
+   @Accessor("mapCenterX")
+   float getMapCenterX();
 
-    @Accessor("centerX")
-    float getCenterX();
+   @Accessor("mapCenterZ")
+   float getMapCenterZ();
 
-    @Accessor("centerZ")
-    float getCenterZ();
+   @Accessor("centerX")
+   float getCenterX();
 
-    @Accessor("zoomRenderScale")
-    float getZoomRenderScale();
+   @Accessor("centerZ")
+   float getCenterZ();
 
-    @Accessor("hovered")
-    Poi getHovered();
+   @Accessor("zoomRenderScale")
+   float getZoomRenderScale();
 
-    @Accessor("zoomLevel")
-    float getZoomLevel();
+   @Accessor("hovered")
+   Poi getHovered();
 
-    @Accessor("mapCenterX")
-    void setMapCenterX(float mapCenterX);
+   @Accessor("zoomLevel")
+   float getZoomLevel();
 
-    @Accessor("mapCenterZ")
-    void setMapCenterZ(float mapCenterZ);
+   @Accessor("mapCenterX")
+   void setMapCenterX(float var1);
 
-    @Invoker("setZoomLevel")
-    void callSetZoomLevel(float zoomLevel);
+   @Accessor("mapCenterZ")
+   void setMapCenterZ(float var1);
 
-    @Invoker("updateMapCenter")
-    void callUpdateMapCenter(float x, float z);
+   @Invoker("setZoomLevel")
+   void callSetZoomLevel(float var1);
 
-    @Invoker("addMapButton")
-    void callAddMapButton(com.wynntils.screens.maps.widgets.MapButton button);
+   @Invoker("updateMapCenter")
+   void callUpdateMapCenter(float var1, float var2);
+
+   @Invoker("addMapButton")
+   void callAddMapButton(MapButton var1);
 }

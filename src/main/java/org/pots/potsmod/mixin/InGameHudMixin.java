@@ -12,12 +12,13 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-@Mixin(Gui.class)
+@Mixin({Gui.class})
 public class InGameHudMixin {
-
-    @Inject(method = "renderSlot", at = @At("RETURN"))
-    public void render(GuiGraphics context, int x, int y, DeltaTracker tickCounter, Player player, ItemStack stack, int seed, CallbackInfo ci) {
-        REventBus.dispatch(new SlotRenderEvent(context, stack, x, y));
-    }
-
+   @Inject(
+      method = {"renderSlot"},
+      at = {@At("RETURN")}
+   )
+   public void render(GuiGraphics context, int x, int y, DeltaTracker tickCounter, Player player, ItemStack stack, int seed, CallbackInfo ci) {
+      REventBus.dispatch(new SlotRenderEvent(context, stack, x, y));
+   }
 }

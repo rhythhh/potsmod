@@ -10,12 +10,13 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-@Mixin(ClientHandshakePacketListenerImpl.class)
+@Mixin({ClientHandshakePacketListenerImpl.class})
 public class ClientLoginNetworkHandlerMixin {
-
-    @Inject(method = "handleHello", at = @At("RETURN"))
-    public void onHello(ClientboundHelloPacket clientboundHelloPacket, CallbackInfo ci, @Local String string) {
-        REventBus.dispatch(new ServerJoinEvent(string));
-    }
-
+   @Inject(
+      method = {"handleHello"},
+      at = {@At("RETURN")}
+   )
+   public void onHello(ClientboundHelloPacket clientboundHelloPacket, CallbackInfo ci, @Local String string) {
+      REventBus.dispatch(new ServerJoinEvent(string));
+   }
 }

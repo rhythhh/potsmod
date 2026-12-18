@@ -4,5 +4,5 @@ import java.net.http.WebSocket;
 
 @FunctionalInterface
 public interface WebSocketCloseHandler {
-    void handle(WebSocket webSocket, int statusCode, String reason);
+   void handle(WebSocket var1, int var2, String var3);
 }

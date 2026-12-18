@@ -7,7 +7,9 @@ import org.pots.potsmod.eventbus.Cancelable;
 import org.pots.potsmod.eventbus.EventInfo;
 import org.pots.potsmod.eventbus.Preference;
 
-@EventInfo(preference = Preference.CALLER)
-public record HeldItemBobbingEvent(Minecraft minecraft, ItemInHandRenderer itemInHandRenderer, float tickProgress,
-                                   boolean sleeping, PoseStack matrixStack) implements Cancelable {
+@EventInfo(
+   preference = Preference.CALLER
+)
+public record HeldItemBobbingEvent(Minecraft minecraft, ItemInHandRenderer itemInHandRenderer, float tickProgress, boolean sleeping, PoseStack matrixStack)
+   implements Cancelable {
 }

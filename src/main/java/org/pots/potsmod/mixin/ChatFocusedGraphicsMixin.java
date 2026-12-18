@@ -10,14 +10,19 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-@Mixin(targets = "net.minecraft.client.gui.components.ChatComponent$DrawingFocusedGraphicsAccess")
+@Mixin(
+   targets = {"net/minecraft/client/gui/components/ChatComponent$DrawingFocusedGraphicsAccess"}
+)
 public class ChatFocusedGraphicsMixin {
-    @Shadow
-    @Final
-    private GuiGraphics graphics;
+   @Shadow
+   @Final
+   private GuiGraphics graphics;
 
-    @Inject(method = "handleMessage", at = @At("RETURN"))
-    private void potsmod$drawInlineImage(int textY, float opacity, FormattedCharSequence line, CallbackInfoReturnable<Boolean> cir) {
-        InlineChatImages.renderRow(this.graphics, textY, opacity, line);
-    }
+   @Inject(
+      method = {"handleMessage"},
+      at = {@At("RETURN")}
+   )
+   private void potsmod$drawInlineImage(int textY, float opacity, FormattedCharSequence line, CallbackInfoReturnable<Boolean> cir) {
+      InlineChatImages.renderRow(this.graphics, textY, opacity, line);
+   }
 }

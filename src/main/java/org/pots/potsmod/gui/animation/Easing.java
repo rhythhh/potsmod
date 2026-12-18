@@ -1,26 +1,28 @@
 package org.pots.potsmod.gui.animation;
 
-import lombok.RequiredArgsConstructor;
-
 import java.util.function.Function;
+import lombok.Generated;
 
-@RequiredArgsConstructor
 public enum Easing implements Function<Double, Double> {
-    LINEAR(t -> t),
-    EASE_OUT_EXPO(t -> t >= 1 ? 1 : 1 - Math.pow(2, -10 * t)),
-    EASE_OUT_CUBIC(t -> {
-        double f = t - 1;
-        return f * f * f + 1;
-    }),
-    EASE_OUT_QUINT(t -> {
-        double f = t - 1;
-        return f * f * f * f * f + 1;
-    });
+   LINEAR(t -> t),
+   EASE_OUT_EXPO(t -> t >= 1.0 ? 1.0 : 1.0 - Math.pow(2.0, -10.0 * t)),
+   EASE_OUT_CUBIC(t -> {
+      double f = t - 1.0;
+      return f * f * f + 1.0;
+   }),
+   EASE_OUT_QUINT(t -> {
+      double f = t - 1.0;
+      return f * f * f * f * f + 1.0;
+   });
 
-    private final Function<Double, Double> function;
+   private final Function<Double, Double> function;
 
-    @Override
-    public Double apply(Double t) {
-        return function.apply(t);
-    }
+   public Double apply(Double t) {
+      return this.function.apply(t);
+   }
+
+   @Generated
+   private Easing(final Function<Double, Double> function) {
+      this.function = function;
+   }
 }

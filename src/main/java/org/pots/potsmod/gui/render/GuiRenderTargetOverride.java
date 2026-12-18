@@ -1,27 +1,30 @@
 package org.pots.potsmod.gui.render;
 
-import com.mojang.blaze3d.pipeline.RenderTarget;
-import lombok.experimental.UtilityClass;
+import lombok.Generated;
 
-@UtilityClass
-public class GuiRenderTargetOverride {
-    private static final ThreadLocal<RenderTarget> CURRENT = new ThreadLocal<>();
+public final class GuiRenderTargetOverride {
+   private static final ThreadLocal<com.mojang.blaze3d.pipeline.RenderTarget> CURRENT = new ThreadLocal<>();
 
-    public static RenderTarget get() {
-        return CURRENT.get();
-    }
+   public static com.mojang.blaze3d.pipeline.RenderTarget get() {
+      return CURRENT.get();
+   }
 
-    public static GuiRenderTargetScope push(RenderTarget renderTarget) {
-        RenderTarget previous = CURRENT.get();
-        CURRENT.set(renderTarget);
-        return new GuiRenderTargetScope(previous);
-    }
+   public static GuiRenderTargetScope push(com.mojang.blaze3d.pipeline.RenderTarget renderTarget) {
+      com.mojang.blaze3d.pipeline.RenderTarget previous = CURRENT.get();
+      CURRENT.set(renderTarget);
+      return new GuiRenderTargetScope(previous);
+   }
 
-    static void restore(RenderTarget previous) {
-        if (previous == null) {
-            CURRENT.remove();
-        } else {
-            CURRENT.set(previous);
-        }
-    }
+   static void restore(com.mojang.blaze3d.pipeline.RenderTarget previous) {
+      if (previous == null) {
+         CURRENT.remove();
+      } else {
+         CURRENT.set(previous);
+      }
+   }
+
+   @Generated
+   private GuiRenderTargetOverride() {
+      throw new UnsupportedOperationException("This is a utility class and cannot be instantiated");
+   }
 }

@@ -1,14 +1,21 @@
 package org.pots.potsmod.config.choices;
 
-import lombok.Getter;
-import lombok.RequiredArgsConstructor;
+import lombok.Generated;
 
-@Getter
-@RequiredArgsConstructor
 public enum SettingCategory {
-    GENERAL("General"),
-    WAR("War"),
-    SOCIAL("Social");
+   GENERAL("General"),
+   WAR("War"),
+   SOCIAL("Social");
 
-    private final String title;
+   private final String title;
+
+   @Generated
+   public String getTitle() {
+      return this.title;
+   }
+
+   @Generated
+   private SettingCategory(final String title) {
+      this.title = title;
+   }
 }

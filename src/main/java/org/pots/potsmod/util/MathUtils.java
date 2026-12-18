@@ -1,31 +1,38 @@
 package org.pots.potsmod.util;
 
-import lombok.experimental.UtilityClass;
-
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Map.Entry;
+import lombok.Generated;
 
-@UtilityClass
-public class MathUtils {
-    public static int mode(List<Integer> numbers) {
-        if (numbers.isEmpty()) return 0;
+public final class MathUtils {
+   public static int mode(List<Integer> numbers) {
+      if (numbers.isEmpty()) {
+         return 0;
+      } else {
+         Map<Integer, Integer> counts = new HashMap<>();
 
-        Map<Integer, Integer> counts = new HashMap<>();
-        for (int n : numbers) {
+         for (int n : numbers) {
             counts.put(n, 1 + counts.getOrDefault(n, 0));
-        }
+         }
 
-        int mostCommon = numbers.getFirst();
-        int maxCount = 0;
+         int mostCommon = numbers.getFirst();
+         int maxCount = 0;
 
-        for (Map.Entry<Integer, Integer> entry : counts.entrySet()) {
+         for (Entry<Integer, Integer> entry : counts.entrySet()) {
             if (entry.getValue() > maxCount) {
-                mostCommon = entry.getKey();
-                maxCount = entry.getValue();
+               mostCommon = entry.getKey();
+               maxCount = entry.getValue();
             }
-        }
+         }
 
-        return mostCommon;
-    }
+         return mostCommon;
+      }
+   }
+
+   @Generated
+   private MathUtils() {
+      throw new UnsupportedOperationException("This is a utility class and cannot be instantiated");
+   }
 }

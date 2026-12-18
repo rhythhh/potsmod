@@ -6,12 +6,8 @@ import net.minecraft.client.gui.GuiGraphics;
 import org.pots.potsmod.eventbus.EventInfo;
 import org.pots.potsmod.eventbus.Preference;
 
-@EventInfo(preference = Preference.CALLER)
-public record TerritoryTooltipRenderEvent(
-        GuiGraphics guiGraphics,
-        int xOffset,
-        int yOffset,
-        TerritoryPoi territoryPoi,
-        LocalFloatRef renderYOffset
-) {
+@EventInfo(
+   preference = Preference.CALLER
+)
+public record TerritoryTooltipRenderEvent(GuiGraphics guiGraphics, int xOffset, int yOffset, TerritoryPoi territoryPoi, LocalFloatRef renderYOffset) {
 }

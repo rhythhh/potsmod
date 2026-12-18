@@ -1,8 +1,8 @@
 package org.pots.potsmod.gui.screen;
 
 enum GuiTab {
-    SEARCH,
-    GENERAL,
-    WAR,
-    SOCIAL
+   SEARCH,
+   GENERAL,
+   WAR,
+   SOCIAL;
 }

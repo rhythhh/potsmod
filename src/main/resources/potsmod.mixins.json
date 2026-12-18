@@ -29,6 +29,8 @@
     "LivingEntityRendererMixin",
     "PlayerListHudAccessor",
     "PlayerRendererMixin",
+    "AvatarChibiStateMixin",
+    "HumanoidChibiPoseMixin",
     "EntityEyeHeightMixin",
     "wynntils.GuildMapScreenMixin",
     "wynntils.TerritoryPoiMixin",
@@ -36,8 +38,10 @@
     "wynntils.TerritoryInfoAccessor",
     "wynntils.TerritoryModelAccessor",
     "wynntils.TerritoryAttackTimerMixin",
+    "wynntils.CaptureOwnershipMixin",
     "wynntils.TerritoryManagementHolderMixin",
     "wynntils.TerritoryManagementScreenMixin",
+    "wynntils.TowerStatsFooterMixin",
     "wynntils.WynntilsModMixin"
   ],
   "injectors": {

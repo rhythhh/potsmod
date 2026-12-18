@@ -12,13 +12,18 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-@Mixin(ConnectScreen.class)
+@Mixin({ConnectScreen.class})
 public class ConnectScreenMixin {
-
-    @Inject(method = "startConnecting", at = @At("HEAD"), cancellable = true)
-    private static void onStartConnecting(Screen screen, Minecraft minecraft, ServerAddress serverAddress, ServerData serverData, boolean bl, TransferState transferState, CallbackInfo ci) {
-        if (BackendManager.checkIfBannedAndBlock(minecraft, screen)) {
-            ci.cancel();
-        }
-    }
+   @Inject(
+      method = {"startConnecting"},
+      at = {@At("HEAD")},
+      cancellable = true
+   )
+   private static void onStartConnecting(
+      Screen screen, Minecraft minecraft, ServerAddress serverAddress, ServerData serverData, boolean bl, TransferState transferState, CallbackInfo ci
+   ) {
+      if (BackendManager.checkIfBannedAndBlock(minecraft, screen)) {
+         ci.cancel();
+      }
+   }
 }

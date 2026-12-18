@@ -8,5 +8,12 @@
   "function.rmod.resTick.name": "Resource Tick",
   "function.rmod.resTick.description": "Time until the next resource tick.",
   "function.rmod.hqTimer.name": "HQ Timer",
-  "function.rmod.hqTimer.description": "Time the HQ has been held for."
+  "function.rmod.hqTimer.description": "Time the HQ has been held for.",
+  "potsmod.title.farm": "Pillowfarm",
+  "potsmod.title.settings": "Potsmod settings",
+  "potsmod.title.more": "Minecraft menu",
+  "potsmod.title.back": "Back to Pillowfarm",
+  "potsmod.title.wynn": "Join Wynncraft",
+  "potsmod.title.more.hint": "Original menu: Realms, language, accessibility, mods and more.",
+  "potsmod.title.disabled": "Unavailable on this account. See the Minecraft menu for details."
 }

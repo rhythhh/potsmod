@@ -21,89 +21,69 @@ import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.At.Shift;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-@Mixin(GameRenderer.class)
+@Mixin({GameRenderer.class})
 public abstract class GameRendererMixin {
-    @Final
-    @Shadow
-    public ItemInHandRenderer itemInHandRenderer;
+   @Final
+   @Shadow
+   public ItemInHandRenderer itemInHandRenderer;
+   @Final
+   @Shadow
+   private Minecraft minecraft;
+   @Unique
+   private boolean rmod$skipVanillaHandRender = false;
 
-    @Final
-    @Shadow
-    private Minecraft minecraft;
+   @Inject(
+      method = {"renderItemInHand"},
+      at = {@At(
+         value = "INVOKE",
+         target = "Lnet/minecraft/client/renderer/GameRenderer;bobView(Lcom/mojang/blaze3d/vertex/PoseStack;F)V",
+         shift = Shift.BEFORE
+      )}
+   )
+   private void rmod$onBeforeBobView(float f, boolean bl, Matrix4f matrix4f, CallbackInfo ci, @Local PoseStack poseStack) {
+      this.rmod$skipVanillaHandRender = false;
+      HeldItemBobbingEvent event = new HeldItemBobbingEvent(this.minecraft, this.itemInHandRenderer, f, bl, poseStack);
+      REventBus.dispatch(event, canceled -> this.rmod$skipVanillaHandRender = true);
+   }
 
-    @Unique
-    private boolean rmod$skipVanillaHandRender = false;
+   @WrapOperation(
+      method = {"renderItemInHand"},
+      at = {@At(
+         value = "INVOKE",
+         target = "Lnet/minecraft/client/renderer/ItemInHandRenderer;renderHandsWithItems(FLcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/SubmitNodeCollector;Lnet/minecraft/client/player/LocalPlayer;I)V"
+      )}
+   )
+   private void rmod$skipRender(
+      ItemInHandRenderer instance,
+      float f,
+      PoseStack poseStack,
+      SubmitNodeCollector submitNodeCollector,
+      LocalPlayer localPlayer,
+      int i,
+      Operation<Void> original
+   ) {
+      if (this.rmod$skipVanillaHandRender) {
+         this.rmod$skipVanillaHandRender = false;
+      } else {
+         original.call(new Object[]{instance, f, poseStack, submitNodeCollector, localPlayer, i});
+      }
+   }
 
-    @Inject(
-            method = "renderItemInHand",
-            at = @At(
-                    value = "INVOKE",
-                    target = "Lnet/minecraft/client/renderer/GameRenderer;bobView(Lcom/mojang/blaze3d/vertex/PoseStack;F)V",
-                    shift = At.Shift.BEFORE
-            )
-    )
-    private void rmod$onBeforeBobView(
-            float f,
-            boolean bl,
-            Matrix4f matrix4f,
-            CallbackInfo ci,
-            @Local PoseStack poseStack
-    ) {
-        rmod$skipVanillaHandRender = false;
-
-        HeldItemBobbingEvent event = new HeldItemBobbingEvent(
-                this.minecraft,
-                this.itemInHandRenderer,
-                f,
-                bl,
-                poseStack
-        );
-
-        REventBus.dispatch(event, canceled -> rmod$skipVanillaHandRender = true);
-    }
-
-    @WrapOperation(
-            method = "renderItemInHand",
-            at = @At(
-                    value = "INVOKE",
-                    target = "Lnet/minecraft/client/renderer/ItemInHandRenderer;renderHandsWithItems(FLcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/SubmitNodeCollector;Lnet/minecraft/client/player/LocalPlayer;I)V"
-            )
-    )
-    private void rmod$skipRender(
-            ItemInHandRenderer instance,
-            float f,
-            PoseStack poseStack,
-            SubmitNodeCollector submitNodeCollector,
-            LocalPlayer localPlayer,
-            int i,
-            Operation<Void> original
-    ) {
-        if (rmod$skipVanillaHandRender) {
-            rmod$skipVanillaHandRender = false;
-            return;
-        }
-        original.call(instance, f, poseStack, submitNodeCollector, localPlayer, i);
-    }
-
-    @Inject(
-            method = "render",
-            at = @At(
-                    value = "INVOKE",
-                    target = "Lnet/minecraft/client/gui/render/GuiRenderer;render(Lcom/mojang/blaze3d/buffers/GpuBufferSlice;)V",
-                    shift = At.Shift.BEFORE
-            )
-    )
-    private void rmod$prepareClickGuiAnimation(
-            DeltaTracker deltaTracker,
-            boolean bl,
-            CallbackInfo ci,
-            @Local GuiGraphics guiGraphics
-    ) {
-        if (this.minecraft.screen instanceof ConfigScreen configScreen && configScreen.shouldPreparePortalSnapshot()) {
-            configScreen.preparePortalSnapshotOffscreen();
-            configScreen.renderPortalTransition(guiGraphics);
-        }
-    }
+   @Inject(
+      method = {"render"},
+      at = {@At(
+         value = "INVOKE",
+         target = "Lnet/minecraft/client/gui/render/GuiRenderer;render(Lcom/mojang/blaze3d/buffers/GpuBufferSlice;)V",
+         shift = Shift.BEFORE
+      )}
+   )
+   private void rmod$prepareClickGuiAnimation(DeltaTracker deltaTracker, boolean bl, CallbackInfo ci, @Local GuiGraphics guiGraphics) {
+      if (this.minecraft.screen instanceof ConfigScreen configScreen && configScreen.shouldPreparePortalSnapshot()) {
+         configScreen.preparePortalSnapshotOffscreen();
+         configScreen.renderPortalTransition(guiGraphics);
+      }
+   }
 }

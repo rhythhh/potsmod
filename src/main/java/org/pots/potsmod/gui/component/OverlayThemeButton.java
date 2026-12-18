@@ -1,5 +1,6 @@
 package org.pots.potsmod.gui.component;
 
+import java.util.function.Consumer;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
@@ -12,40 +13,34 @@ import org.pots.potsmod.gui.GuiStyle;
 import org.pots.potsmod.gui.theme.GuiTheme;
 import org.pots.potsmod.render.Render2D;
 
-import java.util.function.Consumer;
-
 public class OverlayThemeButton extends AbstractButton {
-    private final Consumer<InputWithModifiers> action;
+   private final Consumer<InputWithModifiers> action;
 
-    public OverlayThemeButton(int x, int y, int width, int height, Component message, Consumer<InputWithModifiers> action) {
-        super(x, y, width, height, message);
-        this.action = action;
-    }
+   public OverlayThemeButton(int x, int y, int width, int height, Component message, Consumer<InputWithModifiers> action) {
+      super(x, y, width, height, message);
+      this.action = action;
+   }
 
-    @Override
-    public void onPress(@NotNull InputWithModifiers input) {
-        action.accept(input);
-    }
+   public void onPress(@NotNull InputWithModifiers input) {
+      this.action.accept(input);
+   }
 
-    @Override
-    public void renderContents(@NotNull GuiGraphics context, int mouseX, int mouseY, float partialTick) {
-        GuiTheme theme = GuiStyle.configuredTheme();
-        boolean hovered = isHoveredOrFocused();
-        int fill = hovered ? Render2D.withAlpha(theme.secondary(), 242) : Render2D.withAlpha(theme.secondary(), 224);
-        int border = hovered ? Render2D.withAlpha(0xFFFFFF, 56) : Render2D.withAlpha(0xFFFFFF, 26);
-        Render2D.shaderRoundedSurface(context, getX(), getY(), getWidth(), getHeight(), 7, fill, border);
+   public void renderContents(@NotNull GuiGraphics context, int mouseX, int mouseY, float partialTick) {
+      GuiTheme theme = GuiStyle.configuredTheme();
+      boolean hovered = this.isHoveredOrFocused();
+      int fill = hovered ? Render2D.withAlpha(theme.secondary(), 242) : Render2D.withAlpha(theme.secondary(), 224);
+      int border = hovered ? Render2D.withAlpha(16777215, 56) : Render2D.withAlpha(16777215, 26);
+      Render2D.shaderRoundedSurface(context, this.getX(), this.getY(), this.getWidth(), this.getHeight(), 7, fill, border);
+      Font font = Minecraft.getInstance().font;
+      int textColor = hovered ? theme.accentColor() : theme.textColor();
+      Component styledMessage = GuiStyle.styled(this.getMessage().getString());
+      int textWidth = font.width(styledMessage);
+      int textX = this.getX() + (this.getWidth() - textWidth) / 2;
+      int textY = this.getY() + (this.getHeight() - 9) / 2;
+      context.drawString(font, styledMessage, textX, textY, textColor, false);
+   }
 
-        Font font = Minecraft.getInstance().font;
-        int textColor = hovered ? theme.accentColor() : theme.textColor();
-        Component styledMessage = GuiStyle.styled(getMessage().getString());
-        int textWidth = font.width(styledMessage);
-        int textX = getX() + (getWidth() - textWidth) / 2;
-        int textY = getY() + (getHeight() - font.lineHeight) / 2;
-        context.drawString(font, styledMessage, textX, textY, textColor, false);
-    }
-
-    @Override
-    public void updateWidgetNarration(@NotNull NarrationElementOutput narrationElementOutput) {
-        defaultButtonNarrationText(narrationElementOutput);
-    }
+   public void updateWidgetNarration(@NotNull NarrationElementOutput narrationElementOutput) {
+      this.defaultButtonNarrationText(narrationElementOutput);
+   }
 }

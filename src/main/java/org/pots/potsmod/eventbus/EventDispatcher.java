@@ -1,7 +1,7 @@
 package org.pots.potsmod.eventbus;
 
 public interface EventDispatcher {
-    void dispatch(Object event);
+   void dispatch(Object var1);
 
-    void dispatch(Object event, CancelableCallback callback);
+   void dispatch(Object var1, CancelableCallback var2);
 }

@@ -6,10 +6,13 @@ import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 
 @Retention(RetentionPolicy.RUNTIME)
-@Target(ElementType.FIELD)
+@Target({ElementType.FIELD})
 public @interface IntConfig {
-    String name();
-    int min() default 0;
-    int max() default 100;
-    String description() default "";
+   String name();
+
+   int min() default 0;
+
+   int max() default 100;
+
+   String description() default "";
 }

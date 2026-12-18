@@ -1,100 +1,128 @@
 package org.pots.potsmod;
 
 import com.mojang.logging.LogUtils;
+import java.util.Optional;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents.ClientStarted;
 import net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents;
+import net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents.ModifyGame;
 import net.minecraft.ChatFormatting;
+import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.MutableComponent;
+import org.pots.potsmod.chat.CapturedMessage;
 import org.pots.potsmod.chat.GuildChatParser;
 import org.pots.potsmod.config.PotsmodConfig;
-import org.pots.potsmod.managers.*;
+import org.pots.potsmod.features.ConsuTextFeature;
+import org.pots.potsmod.features.IgnoreFeature;
+import org.pots.potsmod.features.WarTimersFeature;
+import org.pots.potsmod.features.WorldMapHudFeature;
+import org.pots.potsmod.features.economysandbox.AutoTerritorySyncHandler;
+import org.pots.potsmod.features.territorymap.MapOwnership;
+import org.pots.potsmod.gui.screen.FarmTitleScreen;
+import org.pots.potsmod.managers.BackendManager;
+import org.pots.potsmod.managers.CommandManager;
+import org.pots.potsmod.managers.FeatureManager;
+import org.pots.potsmod.managers.FunctionManager;
+import org.pots.potsmod.managers.KeybindManager;
+import org.pots.potsmod.managers.OverlayManager;
+import org.pots.potsmod.managers.QueuerTracker;
+import org.pots.potsmod.managers.RankManager;
+import org.pots.potsmod.managers.SchedulerManager;
+import org.pots.potsmod.managers.TerritoryBaseManager;
 import org.slf4j.Logger;
 
 public class PotsmodClient implements ClientModInitializer {
-    public static final Logger LOGGER = LogUtils.getLogger();
+   public static final Logger LOGGER = LogUtils.getLogger();
 
-    @Override
-    public void onInitializeClient() {
-        // Eagerly pre-load critical rendering classes into memory to prevent ZipException
-        // if mod files are replaced or accessed after long gaming sessions
-        try {
-            Class.forName("org.pots.potsmod.render.Render2D");
-            Class.forName("org.pots.potsmod.gui.theme.ThemeTokens");
-            Class.forName("org.pots.potsmod.gui.screen.ConfigScreen");
-        } catch (Throwable ignored) {}
+   public void onInitializeClient() {
+      try {
+         Class.forName("org.pots.potsmod.render.Render2D");
+         Class.forName("org.pots.potsmod.gui.theme.ThemeTokens");
+         Class.forName("org.pots.potsmod.gui.screen.ConfigScreen");
+      } catch (Throwable var2) {
+      }
 
-        KeybindManager.init();
-        PotsmodConfig.init();
-        org.pots.potsmod.features.ConsuTextFeature.registerResourceReloaders();
-        org.pots.potsmod.features.WorldMapHudFeature.registerEarly();
-        SchedulerManager.init();
-        TerritoryBaseManager.init();
-        BackendManager.init();
-        RankManager.init();
-        org.pots.potsmod.features.economysandbox.AutoTerritorySyncHandler.init();
+      KeybindManager.init();
+      IgnoreFeature.registerKeys();
+      WarTimersFeature.registerKeys();
+      PotsmodConfig.init();
+      ConsuTextFeature.registerResourceReloaders();
+      WorldMapHudFeature.registerEarly();
+      FarmTitleScreen.register();
+      org.pots.potsmod.features.ClassSelectionMenuFeature.init();
+      SchedulerManager.init();
+      TerritoryBaseManager.init();
+      BackendManager.init();
+      RankManager.init();
+      AutoTerritorySyncHandler.init();
+      ClientLifecycleEvents.CLIENT_STARTED.register((ClientStarted)client -> {
+         OverlayManager.init();
+         FeatureManager.init();
+         CommandManager.init();
+         QueuerTracker.init();
+         FunctionManager.init();
+      });
+      MapOwnership.registerSessionReset();
+      ClientReceiveMessageEvents.MODIFY_GAME
+         .register(
+            (ModifyGame)(message, overlay) -> {
+               if (!overlay
+                  && PotsmodConfig.getData().isCustomGuildChatRoleEnabled()
+                  && !BackendManager.isDiscordMessage(message)
+                  && GuildChatParser.looksLikeGuildChat(message)) {
+                  Optional<CapturedMessage> parsed = GuildChatParser.parse(message);
+                  if (parsed.isEmpty()) {
+                     return message;
+                  } else {
+                     CapturedMessage captured = parsed.get();
+                     RankManager.RankInfo rank = RankManager.getByUsername(captured.username());
+                     String customRole = PotsmodConfig.getData().getCustomGuildChatRoleText();
+                     if (customRole != null
+                        && !customRole.isBlank()
+                        && Minecraft.getInstance().getUser() != null
+                        && captured.username().equalsIgnoreCase(Minecraft.getInstance().getUser().getName())) {
+                        rank = rank == null
+                           ? new RankManager.RankInfo(captured.username(), customRole.trim(), 0x8B7C63, 0xECD6B6)
+                           : new RankManager.RankInfo(rank.username(), customRole.trim(), rank.color1(), rank.color2());
+                     }
 
-        ClientLifecycleEvents.CLIENT_STARTED.register(client -> {
-            OverlayManager.init();
-            FeatureManager.init();
-            CommandManager.init();
-            QueuerTracker.init();
-            FunctionManager.init();
-        });
+                     if (rank == null) {
+                        return message;
+                     } else {
+                        MutableComponent out = Component.empty();
+                        if (!message.getSiblings().isEmpty()) {
+                           Component prefix = (Component)message.getSiblings().get(0);
+                           out.append(prefix);
+                           String prefixStr = prefix.getString();
+                           if (prefixStr != null && !prefixStr.endsWith(" ")) {
+                              out.append(Component.literal(" "));
+                           }
+                        }
 
-        ClientReceiveMessageEvents.GAME.register((message, overlay) -> {
-            org.pots.potsmod.features.territorymap.RevampedTerritoryMapScreen.onGameMessage(message);
-            org.pots.potsmod.features.GuildWebhookFeature.onGameChat(message, overlay);
-        });
+                        out.append(RankManager.buildPillComponent(rank)).append(Component.literal(" "));
+                        if (captured.nickname() != null && !captured.nickname().isEmpty() && !captured.username().equalsIgnoreCase(captured.nickname())) {
+                           out.append(RankManager.buildColoredTextComponent(captured.username() + "/", rank, false))
+                              .append(RankManager.buildColoredTextComponent(captured.nickname(), rank, true));
+                        } else {
+                           out.append(RankManager.buildColoredTextComponent(captured.username(), rank, false));
+                        }
 
-        ClientReceiveMessageEvents.MODIFY_GAME.register((message, overlay) -> {
-            if (overlay || !org.pots.potsmod.config.PotsmodConfig.getData().isCustomGuildChatRoleEnabled()
-                    || BackendManager.isDiscordMessage(message) || !GuildChatParser.looksLikeGuildChat(message)) {
-                return message;
+                        Optional<Component> body = GuildChatParser.extractMessageBody(message);
+                        return body.isPresent()
+                           ? out.append(body.get())
+                           : out.append(Component.literal(": " + captured.message()).withStyle(ChatFormatting.AQUA));
+                     }
+                  }
+               } else {
+                  return message;
+               }
             }
-            var parsed = GuildChatParser.parse(message);
-            if (parsed.isEmpty()) {
-                return message;
-            }
-            var captured = parsed.get();
-            RankManager.RankInfo rank = RankManager.getByUsername(captured.username());
-            if (rank == null) {
-                rank = RankManager.defaultPots(captured.username());
-            }
-            String customRole = org.pots.potsmod.config.PotsmodConfig.getData().getCustomGuildChatRoleText();
-            if (customRole != null && !customRole.isBlank()
-                    && net.minecraft.client.Minecraft.getInstance().getUser() != null
-                    && captured.username().equalsIgnoreCase(net.minecraft.client.Minecraft.getInstance().getUser().getName())) {
-                rank = new RankManager.RankInfo(rank.username(), customRole.trim(), rank.color1(), rank.color2());
-            }
-            var out = Component.empty();
-            if (!message.getSiblings().isEmpty()) {
-                Component prefix = message.getSiblings().get(0);
-                out.append(prefix);
-                String prefixStr = prefix.getString();
-                if (prefixStr != null && !prefixStr.endsWith(" ")) {
-                    out.append(Component.literal(" "));
-                }
-            }
-            out
-                    .append(RankManager.buildPillComponent(rank))
-                    .append(Component.literal(" "));
-            if (captured.nickname() != null && !captured.nickname().isEmpty()
-                    && !captured.username().equalsIgnoreCase(captured.nickname())) {
-                out.append(RankManager.buildColoredTextComponent(captured.username() + "/", rank, false))
-                   .append(RankManager.buildColoredTextComponent(captured.nickname(), rank, true));
-            } else {
-                out.append(RankManager.buildColoredTextComponent(captured.username(), rank, false));
-            }
-            var body = GuildChatParser.extractMessageBody(message);
-            if (body.isPresent()) {
-                return out.append(body.get());
-            }
-            return out.append(Component.literal(": " + captured.message()).withStyle(ChatFormatting.AQUA));
-        });
-    }
+         );
+   }
 
-    public static void beforeWynntilsInitFeatures() {
-        FunctionManager.init();
-    }
+   public static void beforeWynntilsInitFeatures() {
+      FunctionManager.init();
+   }
 }

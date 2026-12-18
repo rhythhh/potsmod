@@ -1,11 +1,9 @@
-/*
- * Copyright © RMod 2026.
- * This file is released under LGPLv3. See LICENSE for full license details.
- */
 package org.pots.potsmod.features.economysandbox;
 
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents.EndTick;
 import net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents;
+import net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents.ModifyGame;
 import net.minecraft.client.Minecraft;
 import org.pots.potsmod.config.PotsmodConfig;
 import org.pots.potsmod.eventbus.REventBus;
@@ -15,54 +13,50 @@ import org.pots.potsmod.models.events.ChatModifyEvent;
 import org.pots.potsmod.util.KeyUtil;
 
 public class EconomySandboxFeature extends Feature {
-    private boolean wasKeyDown = false;
+   private boolean wasKeyDown = false;
 
-    @Override
-    public void init() {
-        ClientReceiveMessageEvents.MODIFY_GAME.register((message, overlay) -> {
-            if (message != null && !overlay) {
-                return EconomySandboxStorage.makeShareCodeClickable(message);
-            }
-            return message;
-        });
-
-        REventBus.subscribe(this);
-
-        ClientTickEvents.END_CLIENT_TICK.register(client -> {
-            if (client.player == null) {
-                wasKeyDown = false;
-                return;
-            }
-
+   @Override
+   public void init() {
+      ClientReceiveMessageEvents.MODIFY_GAME
+         .register(
+            (ModifyGame)(message, overlay) -> PotsmodConfig.getData().isEconomyShareLinks() && message != null && !overlay
+                  ? EconomySandboxStorage.makeShareCodeClickable(message)
+                  : message
+         );
+      REventBus.subscribe(this);
+      ClientTickEvents.END_CLIENT_TICK.register((EndTick)client -> {
+         if (client.player == null) {
+            this.wasKeyDown = false;
+         } else {
             String boundKey = PotsmodConfig.getData().getEconomySandboxKey();
-            if (boundKey == null || boundKey.isEmpty()) {
-                wasKeyDown = false;
-                return;
+            if (boundKey != null && !boundKey.isEmpty()) {
+               boolean isDown = KeyUtil.isDown(boundKey);
+               if (isDown && !this.wasKeyDown) {
+                  this.wasKeyDown = true;
+                  if (client.screen == null) {
+                     client.setScreen(new EconomySandboxScreen());
+                  } else if (client.screen instanceof EconomySandboxScreen) {
+                     client.setScreen(null);
+                  }
+               } else if (!isDown) {
+                  this.wasKeyDown = false;
+               }
+            } else {
+               this.wasKeyDown = false;
             }
+         }
+      });
+   }
 
-            boolean isDown = KeyUtil.isDown(boundKey);
-            if (isDown && !wasKeyDown) {
-                wasKeyDown = true;
-                if (client.screen == null) {
-                    client.setScreen(new EconomySandboxScreen());
-                } else if (client.screen instanceof EconomySandboxScreen) {
-                    client.setScreen(null);
-                }
-            } else if (!isDown) {
-                wasKeyDown = false;
-            }
-        });
-    }
+   @Subscribe
+   public void onChatModify(ChatModifyEvent event) {
+      if (PotsmodConfig.getData().isEconomyShareLinks() && event.getMessage() != null) {
+         event.setMessage(EconomySandboxStorage.makeShareCodeClickable(event.getMessage()));
+      }
+   }
 
-    @Subscribe
-    public void onChatModify(ChatModifyEvent event) {
-        if (event.getMessage() != null) {
-            event.setMessage(EconomySandboxStorage.makeShareCodeClickable(event.getMessage()));
-        }
-    }
-
-    public void openScreen() {
-        Minecraft client = Minecraft.getInstance();
-        client.setScreen(new EconomySandboxScreen());
-    }
+   public void openScreen() {
+      Minecraft client = Minecraft.getInstance();
+      client.setScreen(new EconomySandboxScreen());
+   }
 }

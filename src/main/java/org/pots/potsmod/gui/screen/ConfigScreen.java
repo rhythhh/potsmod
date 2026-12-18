@@ -1,945 +1,1065 @@
 package org.pots.potsmod.gui.screen;
 
-import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.Font;
+import com.mojang.blaze3d.platform.InputConstants;
+import com.mojang.blaze3d.platform.InputConstants.Key;
+import com.mojang.blaze3d.platform.InputConstants.Type;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Locale;
+import java.util.function.BooleanSupplier;
+import java.util.function.IntSupplier;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.components.Tooltip;
+import net.minecraft.client.gui.screens.ConfirmScreen;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.input.CharacterEvent;
+import net.minecraft.client.input.KeyEvent;
+import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.Identifier;
-import com.wynntils.utils.render.RenderUtils;
-import org.lwjgl.glfw.GLFW;
 import org.pots.potsmod.config.PotsmodConfig;
+import org.pots.potsmod.config.PotsmodConfigData;
 import org.pots.potsmod.config.choices.SettingCategory;
+import org.pots.potsmod.config.setting.BooleanSetting;
+import org.pots.potsmod.config.setting.ButtonSetting;
+import org.pots.potsmod.config.setting.ChoiceSetting;
+import org.pots.potsmod.config.setting.ColorSetting;
+import org.pots.potsmod.config.setting.ConfigSetting;
+import org.pots.potsmod.config.setting.FloatSetting;
+import org.pots.potsmod.config.setting.IntSetting;
+import org.pots.potsmod.config.setting.KeybindSetting;
 import org.pots.potsmod.config.setting.SettingSection;
-import org.pots.potsmod.gui.GuiStyle;
-import org.pots.potsmod.gui.animation.Animation;
-import org.pots.potsmod.gui.animation.Easing;
-import org.pots.potsmod.gui.component.DropdownControl;
+import org.pots.potsmod.config.setting.StringSetting;
 import org.pots.potsmod.gui.component.KeybindChip;
-import org.pots.potsmod.gui.component.SettingCard;
-import org.pots.potsmod.gui.theme.ThemeTokens;
-import org.pots.potsmod.render.Render2D;
-
-import java.util.*;
+import org.pots.potsmod.gui.theme.FarmGui;
+import org.pots.potsmod.managers.FeatureManager;
+import org.pots.potsmod.managers.OverlayManager;
+import org.pots.potsmod.util.KeyUtil;
+import org.pots.potsmod.util.ModSounds;
 
 public class ConfigScreen extends Screen {
-    private static final Identifier POTATO_ICON = Identifier.fromNamespaceAndPath("potsmod", "textures/gui/pot.png");
-    private static final int BASE_WIDTH = 660;
-    private static final int BASE_HEIGHT = 420;
-    private static final int SIDEBAR_WIDTH = 38;
-    private static final int HEADER_HEIGHT = 36;
-    private static final int AVATAR_SIZE = 22;
+   private static final String DEFENSE = "defense_color_overlay";
+   private static final List<String> FIRST = List.of("custom_territory_map", "defense_color_overlay", "custom_guild_chat_role", "inventory_calculator");
+   private static final List<String> TIER_IDS = List.of("color_very_low", "color_low", "color_medium", "color_high", "color_very_high");
+   private static final List<String> TIER_LABELS = List.of("Very low", "Low", "Medium", "High", "Very high");
+   private static ConfigScreen.Page savedActivePage = ConfigScreen.Page.ALL;
+   private static ConfigScreen.Page savedOriginPage = ConfigScreen.Page.ALL;
+   private static int savedOriginIndex = 0;
+   private static int savedPage = 0;
+   private static String savedDetailId = null;
+   private static String savedRawSearch = "";
+   private static String savedQuery = "";
+   private final Screen parent;
+   private final List<ConfigScreen.Entry> catalog = new ArrayList<>();
+   private final List<ConfigScreen.RowText> detailText = new ArrayList<>();
+   private final List<FarmWidgets.Range> ranges = new ArrayList<>();
+   private final long opened = System.nanoTime();
+   private final BarnBackdrop backdrop = new BarnBackdrop();
+   private final BarnCompanion barn = new BarnCompanion();
+   private FarmLayout layout;
+   private FarmWidgets.Input searchBox;
+   private String rawSearch = "";
+   private String query = "";
+   private ConfigScreen.Page activePage = ConfigScreen.Page.ALL;
+   private ConfigScreen.Page originPage = ConfigScreen.Page.ALL;
+   private int originIndex;
+   private int page;
+   private int pages;
+   private SettingSection detail;
+   private KeybindSetting binding;
+   private String bindingLabel;
+   private ConfigScreen.DefenseDisplay defenseDisplay;
+   private boolean refresh;
+   private boolean retainSearchFocus;
+   private boolean eatSearchSlash;
+   private final List<ConfigScreen.NumberReadout> values = new ArrayList<>();
+   private int mouseX;
+   private int mouseY;
 
-    private final Screen parent;
-    private final Animation openAnim = new Animation(Easing.EASE_OUT_CUBIC, 220);
-    private final Animation underlineAnim = new Animation(Easing.EASE_OUT_CUBIC, 180);
+   public ConfigScreen(Screen parent) {
+      super(Component.literal("Potsmod"));
+      this.parent = parent;
 
-    // Evasive "Potato GUI" text position
-    private float evasiveTitleX = 0f;
-    private float evasiveTargetX = 0f;
+      for (SettingCategory category : SettingCategory.values()) {
+         for (SettingSection section : PotsmodConfig.getSections(category)) {
+            String title = title(section);
+            String subtitle = subtitle(section);
+            StringBuilder terms = new StringBuilder(title)
+               .append(' ')
+               .append(subtitle)
+               .append(' ')
+               .append(section.title())
+               .append(' ')
+               .append(section.description());
 
-    // Categories / Pages
-    private enum SidebarPage {
-        ALL("All", null),
-        GENERAL("General", SettingCategory.GENERAL),
-        WAR("War", SettingCategory.WAR),
-        SOCIAL("Social", SettingCategory.SOCIAL),
-        OVERLAYS("HUD", null),
-        IGNORE("Ignore", null),
-        BINDS("Binds", null);
-
-        final String label;
-        final SettingCategory category;
-
-        SidebarPage(String label, SettingCategory category) {
-            this.label = label;
-            this.category = category;
-        }
-    }
-
-    private SidebarPage activePage = SidebarPage.ALL;
-    private final Map<SidebarPage, List<SettingCard>> pageCards = new EnumMap<>(SidebarPage.class);
-    private final List<EditBox> textInputs = new ArrayList<>();
-
-    // Sub-category tabs in header
-    private final List<String> currentTabs = new ArrayList<>();
-    private int selectedTab = 0;
-    private float underlineX = 0;
-    private float underlineTargetX = 0;
-    private double tabScroll = 0;
-    private double tabScrollTarget = 0;
-
-    // Search filter
-    private boolean searchOpen = false;
-    private EditBox searchBox;
-    private String searchQuery = "";
-
-    // Scrolling & Layout
-    private double scroll = 0;
-    private double scrollTarget = 0;
-    private int panelX;
-    private int panelY;
-    private int panelW;
-    private int panelH;
-    private long lastFrameTime;
-
-    public ConfigScreen(Screen parent) {
-        super(Component.literal("potsmod"));
-        this.parent = parent;
-    }
-
-    @Override
-    protected void init() {
-        super.init();
-        panelW = Math.min(BASE_WIDTH, width - 20);
-        panelH = Math.min(BASE_HEIGHT, height - 20);
-        panelX = (width - panelW) / 2;
-        panelY = (height - panelH) / 2;
-
-        initSearchBox();
-        buildAllPages();
-        updateTabsForActivePage();
-        openAnim.setValue(0.0);
-        openAnim.run(1.0);
-        lastFrameTime = System.currentTimeMillis();
-    }
-
-    private void initSearchBox() {
-        searchBox = new EditBox(font, 0, 0, 110, 16, GuiStyle.styled("Search"));
-        searchBox.setBordered(false);
-        searchBox.setHeight(16);
-        searchBox.setTextColor(ThemeTokens.TEXT_TITLE);
-        GuiStyle.applyFont(searchBox, "Search...");
-        searchBox.setResponder(q -> {
-            searchQuery = q.trim().toLowerCase(Locale.ROOT);
-            scroll = scrollTarget = 0;
-        });
-        searchBox.visible = false;
-        addRenderableWidget(searchBox);
-    }
-
-    private void buildAllPages() {
-        pageCards.clear();
-        textInputs.clear();
-        if (searchBox != null) textInputs.add(searchBox);
-
-        for (SidebarPage page : SidebarPage.values()) {
-            if (page == SidebarPage.ALL) {
-                List<SettingCard> allCards = new ArrayList<>();
-                for (SettingCategory cat : List.of(SettingCategory.GENERAL, SettingCategory.WAR, SettingCategory.SOCIAL)) {
-                    for (SettingSection sec : PotsmodConfig.getSections(cat)) {
-                        SettingCard card = SettingCard.ofSection(sec, sec.title().toUpperCase(Locale.ROOT));
-                        card.initEditBoxes(font, textInputs);
-                        for (EditBox box : textInputs) {
-                            if (!children().contains(box)) {
-                                addRenderableWidget(box);
-                            }
-                        }
-                        allCards.add(card);
-                    }
-                }
-                pageCards.put(page, allCards);
-                continue;
-            }
-            if (page.category == null) continue;
-
-            List<SettingCard> cards = new ArrayList<>();
-            for (SettingSection sec : PotsmodConfig.getSections(page.category)) {
-                SettingCard card = SettingCard.ofSection(sec, sec.title().toUpperCase(Locale.ROOT));
-                card.initEditBoxes(font, textInputs);
-                for (EditBox box : textInputs) {
-                    if (!children().contains(box)) {
-                        addRenderableWidget(box);
-                    }
-                }
-                cards.add(card);
-            }
-            pageCards.put(page, cards);
-        }
-    }
-
-    private void updateTabsForActivePage() {
-        currentTabs.clear();
-        currentTabs.add("Potato GUI");
-        selectedTab = 0;
-        underlineX = underlineTargetX = 0;
-        scroll = scrollTarget = 0;
-        tabScroll = tabScrollTarget = 0;
-    }
-
-    @Override
-    public void render(GuiGraphics g, int mouseX, int mouseY, float delta) {
-        long now = System.currentTimeMillis();
-        long frameDt = lastFrameTime > 0 ? Math.min(now - lastFrameTime, 100L) : 16L;
-        lastFrameTime = now;
-        updateScrollPosition(frameDt);
-
-        float animProgress = (float) openAnim.getValue();
-
-        // Blurred & darkened background like inventory
-        this.renderBackground(g, mouseX, mouseY, delta);
-
-        g.pose().pushMatrix();
-        if (animProgress < 1.0f) {
-            float cx = panelX + panelW / 2.0f;
-            float cy = panelY + panelH / 2.0f;
-            float scale = 0.93f + 0.07f * animProgress;
-            g.pose().translate(cx * (1.0f - scale), cy * (1.0f - scale));
-            g.pose().scale(scale, scale);
-        }
-
-        renderWindow(g, mouseX, mouseY, delta);
-
-        g.pose().popMatrix();
-    }
-
-    private void renderWindow(GuiGraphics g, int mx, int my, float delta) {
-        int px = panelX;
-        int py = panelY;
-
-        // Main Window Frame (flat monochrome, no shadows/gradients)
-        Render2D.shaderRoundedSurface(g, px, py, panelW, panelH, ThemeTokens.RADIUS_WINDOW,
-                ThemeTokens.WINDOW_BG, ThemeTokens.WINDOW_BORDER);
-
-        // Sidebar Frame
-        Render2D.shaderRoundedSurface(g, px, py, SIDEBAR_WIDTH, panelH, ThemeTokens.RADIUS_WINDOW,
-                ThemeTokens.SIDEBAR_BG, ThemeTokens.WINDOW_BORDER);
-
-        // Divider line between sidebar and content
-        Render2D.verticalLine(g, px + SIDEBAR_WIDTH, py + 1, panelH - 2, ThemeTokens.DIVIDER_LINE);
-
-        // Content Area dimensions
-        int contentX = px + SIDEBAR_WIDTH + 1;
-        int contentW = panelW - SIDEBAR_WIDTH - 2;
-
-        // Header divider line
-        Render2D.horizontalLine(g, contentX, py + HEADER_HEIGHT, contentW, ThemeTokens.DIVIDER_LINE);
-
-        // Render Sidebar
-        renderSidebar(g, px, py, mx, my);
-
-        // Render Header
-        renderHeader(g, contentX, py, contentW, mx, my);
-
-        // Render Two-Column Setting Cards
-        renderContentColumns(g, contentX, py + HEADER_HEIGHT + 1, contentW, panelH - HEADER_HEIGHT - 2, mx, my);
-
-        // Render any open dropdown popup on top z-order (outside scroll clip!)
-        renderDropdownPopup(g, mx, my);
-
-        // Render tooltips for sidebar tab buttons & card info icons
-        renderHoverTooltips(g, mx, my);
-    }
-
-    private void renderHoverTooltips(GuiGraphics g, int mx, int my) {
-        // Sidebar tab tooltips
-        if (mx >= panelX && mx <= panelX + SIDEBAR_WIDTH) {
-            int btnSize = 24;
-            int btnX = panelX + (SIDEBAR_WIDTH - btnSize) / 2;
-            int startY = panelY + 32;
-            SidebarPage[] pages = SidebarPage.values();
-
-            for (int i = 0; i < pages.length; i++) {
-                int by = startY + i * 27;
-                if (i >= 4) by += 4;
-                if (mx >= btnX && mx <= btnX + btnSize && my >= by && my <= by + btnSize) {
-                    drawSimpleTooltip(g, pages[i].label, mx + 8, my);
-                    return;
-                }
+            for (ConfigSetting<?> setting : section.settings()) {
+               terms.append(' ').append(setting.getTitle()).append(' ').append(setting.getDescription());
             }
 
-            int topPotSize = 18;
-            int topPotX = panelX + (SIDEBAR_WIDTH - topPotSize) / 2;
-            int topPotY = panelY + 7;
-            if (mx >= topPotX - 2 && mx <= topPotX + topPotSize + 2 && my >= topPotY - 2 && my <= topPotY + topPotSize + 2) {
-                drawSimpleTooltip(g, "Meow! (Click me)", mx + 8, my);
-                return;
+            this.catalog.add(new ConfigScreen.Entry(section, title, subtitle, terms.toString().toLowerCase(Locale.ROOT)));
+         }
+      }
+
+      this.catalog.sort(Comparator.comparingInt(e -> {
+         int order = FIRST.indexOf(e.section().id());
+         return order < 0 ? FIRST.size() : order;
+      }));
+
+      // Restore PotsGUI session state (selected tab/page, detail section, and search query)
+      this.activePage = savedActivePage != null ? savedActivePage : ConfigScreen.Page.ALL;
+      this.originPage = savedOriginPage != null ? savedOriginPage : ConfigScreen.Page.ALL;
+      this.originIndex = Math.max(0, savedOriginIndex);
+      this.page = Math.max(0, savedPage);
+      this.rawSearch = savedRawSearch != null ? savedRawSearch : "";
+      this.query = savedQuery != null ? savedQuery : "";
+      if (savedDetailId != null) {
+         for (ConfigScreen.Entry entry : this.catalog) {
+            if (savedDetailId.equals(entry.section().id())) {
+               this.detail = entry.section();
+               break;
             }
-        }
+         }
+      }
+   }
 
-        // Setting card (i) info explanation tooltips
-        List<SettingCard> cards = pageCards.get(activePage);
-        if (cards != null && my >= panelY + HEADER_HEIGHT && my <= panelY + panelH) {
-            String tabFilter = selectedTab > 0 && selectedTab < currentTabs.size() ? currentTabs.get(selectedTab) : null;
-            for (SettingCard card : cards) {
-                if (tabFilter != null && !card.getTitle().equals(tabFilter)) continue;
-                String explanation = card.getHoveredExplanation(mx, my);
-                if (explanation != null) {
-                    drawWrappedTooltip(g, card.getTitle(), explanation, mx, my);
-                    return;
-                }
-            }
-        }
-    }
+   private void saveUiState() {
+      savedActivePage = this.activePage;
+      savedOriginPage = this.originPage;
+      savedOriginIndex = this.originIndex;
+      savedPage = this.page;
+      savedDetailId = this.detail != null ? this.detail.id() : null;
+      savedRawSearch = this.rawSearch;
+      savedQuery = this.query;
+   }
 
-    private void drawSimpleTooltip(GuiGraphics g, String text, int x, int y) {
-        Component comp = GuiStyle.styled(text);
-        int tw = font.width(comp) + 10;
-        int th = font.lineHeight + 8;
-        int tx = Math.min(x, width - tw - 4);
-        int ty = Math.min(y, height - th - 4);
-        Render2D.dropShadow(g, new org.pots.potsmod.gui.render.UiRect(tx, ty, tw, th), 4, 0x90000000, 4);
-        Render2D.shaderRoundedSurface(g, tx, ty, tw, th, 4, 0xFA1E140E, 0xFFE5A84B);
-        g.drawString(font, comp, tx + 5, ty + 4, 0xFFFFF5E4, false);
-    }
+   protected void init() {
+      this.rebuild(this.retainSearchFocus || this.searchBox != null && this.searchBox.isFocused());
+   }
 
-    private void drawWrappedTooltip(GuiGraphics g, String title, String explanation, int mouseX, int mouseY) {
-        int maxW = 200;
-        List<net.minecraft.util.FormattedCharSequence> titleLines = org.pots.potsmod.gui.component.WrappedText.lines(font, title, maxW);
-        List<net.minecraft.util.FormattedCharSequence> bodyLines = org.pots.potsmod.gui.component.WrappedText.lines(font, explanation, maxW);
+   private void rebuild(boolean keepFocus) {
+      int searchCursor = keepFocus && this.searchBox != null ? this.searchBox.getCursorPosition() : this.rawSearch.length();
+      this.finishDrags();
+      this.setDragging(false);
+      this.clearFocus();
+      this.clearWidgets();
+      this.detailText.clear();
+      this.values.clear();
+      this.ranges.clear();
+      this.defenseDisplay = null;
+      this.layout = FarmLayout.fit(this.width, this.height, this.detail == null && this.activePage == ConfigScreen.Page.ALL && this.query.isEmpty());
+      this.buildSidebar();
+      this.buildHeader();
+      if (this.detail == null) {
+         this.buildOverview();
+      } else {
+         this.buildDetail();
+      }
 
-        int tw = 0;
-        for (var line : titleLines) tw = Math.max(tw, font.width(line));
-        for (var line : bodyLines) tw = Math.max(tw, font.width(line));
-        tw = Math.max(120, tw + 14);
+      if (keepFocus) {
+         this.setFocused(this.searchBox);
+         this.searchBox.moveCursorTo(Math.min(searchCursor, this.rawSearch.length()), false);
+      }
 
-        int th = titleLines.size() * font.lineHeight + 4 + bodyLines.size() * (font.lineHeight + 1) + 12;
+      this.refresh = false;
+      this.retainSearchFocus = false;
+      this.saveUiState();
+   }
 
-        int tx = Math.min(mouseX + 12, width - tw - 6);
-        int ty = Math.min(mouseY + 8, height - th - 6);
-        tx = Math.max(4, tx);
-        ty = Math.max(4, ty);
+   private void requestRefresh() {
+      this.refresh = true;
+   }
 
-        Render2D.dropShadow(g, new org.pots.potsmod.gui.render.UiRect(tx, ty, tw, th), 6, 0xA0000000, 6);
-        Render2D.shaderRoundedSurface(g, tx, ty, tw, th, 6, 0xF519130E, 0xFFF5B545);
+   private void buildSidebar() {
+      FarmLayout.Rect b = this.layout.sidebar();
+      int mark = this.layout.labelledSidebar() ? (b.w() < 104 ? 26 : 32) : 22;
+      int markX = this.layout.labelledSidebar() ? b.x() + 10 : b.x() + (b.w() - mark) / 2;
+      int markY = b.y() + Math.max(2, (this.layout.logoHeight() - mark) / 2);
+      this.addRenderableWidget(new FarmWidgets.Action(new FarmLayout.Rect(markX, markY, mark, mark), "Potsmod logo", ModSounds::playMeow, (g, a) -> {
+         if (a.isHoveredOrFocused()) {
+            FarmGui.inset(g, markX, markY, mark, mark, -12500169, -1655433);
+         }
 
-        int curY = ty + 6;
-        for (var line : titleLines) {
-            g.drawString(font, line, tx + 7, curY, 0xFFF5B545, false);
-            curY += font.lineHeight;
-        }
-        curY += 2;
-        Render2D.horizontalLine(g, tx + 6, curY, tw - 12, 0x35E5A84B);
-        curY += 4;
-        for (var line : bodyLines) {
-            g.drawString(font, line, tx + 7, curY, 0xFFE0D5C7, false);
-            curY += font.lineHeight + 1;
-        }
-    }
+         FarmGui.sprite(g, FarmGui.Icon.POTATO, markX, markY, mark);
+      }).help("Meow!"));
 
-    private void renderSidebar(GuiGraphics g, int px, int py, int mx, int my) {
-        // Logo at top: pot.png, slightly smaller than bottom, no bounce animation, golden glow on hover
-        int topPotSize = 18;
-        int topPotX = px + (SIDEBAR_WIDTH - topPotSize) / 2;
-        int topPotY = py + 7;
-
-        boolean topPotHovered = mx >= topPotX - 2 && mx <= topPotX + topPotSize + 2
-                && my >= topPotY - 2 && my <= topPotY + topPotSize + 2;
-
-        int topPotBg = topPotHovered ? 0xFF3D2A1C : ThemeTokens.SIDEBAR_BG;
-        int topPotBorder = topPotHovered ? 0xFFF5B545 : 0x40D48B30;
-        Render2D.shaderRoundedSurface(g, topPotX - 2, topPotY - 2, topPotSize + 4, topPotSize + 4, 4, topPotBg, topPotBorder);
-
-        try {
-            RenderUtils.drawScalingTexturedRect(g, POTATO_ICON, topPotX, topPotY, topPotSize, topPotSize, 1500, 1500);
-        } catch (Exception e) {
-            Render2D.shaderRoundedRect(g, topPotX, topPotY, topPotSize, topPotSize, 4, 0xFF8B592D);
-        }
-
-        // Category icon buttons
-        int btnSize = 24;
-        int btnX = px + (SIDEBAR_WIDTH - btnSize) / 2;
-        int startY = py + 32;
-
-        SidebarPage[] pages = SidebarPage.values();
-        for (int i = 0; i < pages.length; i++) {
-            SidebarPage page = pages[i];
-            int by = startY + i * 27;
-            if (i >= 4) by += 4; // Small gap before HUD / Ignore / Binds
-
-            boolean active = page == activePage;
-            boolean hovered = mx >= btnX && mx <= btnX + btnSize && my >= by && my <= by + btnSize;
-
-            if (active) {
-                Render2D.shaderRoundedRect(g, btnX, by, btnSize, btnSize, 4, ThemeTokens.ICON_ACTIVE_BG);
-            } else if (hovered) {
-                Render2D.shaderRoundedRect(g, btnX, by, btnSize, btnSize, 4, 0xFF2A1D15);
+      for (ConfigScreen.Page item : ConfigScreen.Page.values()) {
+         FarmLayout.Rect r = this.layout.nav(item.ordinal());
+         this.addRenderableWidget(new FarmWidgets.Action(r, item.label, () -> this.openPage(item), (g, a) -> {
+            boolean selected = item == this.activePage;
+            boolean focus = a.isHoveredOrFocused();
+            if (selected || focus) {
+               FarmGui.inset(g, r.x(), r.y(), r.w(), r.h(), -12500169, focus ? -1655433 : -7966630);
             }
 
-            int iconColor = active ? ThemeTokens.ICON_ACTIVE : (hovered ? ThemeTokens.ICON_HOVER : ThemeTokens.ICON_INACTIVE);
-            renderPageIcon(g, page, btnX + btnSize / 2, by + btnSize / 2, iconColor);
-        }
-
-        // Bottom left: Potato icon with gentle animation & hover glow
-        int avatarX = px + (SIDEBAR_WIDTH - AVATAR_SIZE) / 2;
-        int avatarY = py + panelH - AVATAR_SIZE - 8;
-
-        boolean potHovered = mx >= avatarX - 2 && mx <= avatarX + AVATAR_SIZE + 2
-                && my >= avatarY - 2 && my <= avatarY + AVATAR_SIZE + 2;
-
-        float bounce = potHovered ? -1.0f : (float) (Math.sin((System.currentTimeMillis() % 2400L) / 2400.0 * Math.PI * 2) * 1.0f);
-        int drawY = (int) (avatarY + bounce);
-
-        int potBg = potHovered ? 0xFF352418 : 0xFF221710;
-        int potBorder = potHovered ? 0xFFE5A84B : 0x40D48B30;
-        Render2D.shaderRoundedSurface(g, avatarX - 2, drawY - 2, AVATAR_SIZE + 4, AVATAR_SIZE + 4, 5, potBg, potBorder);
-
-        try {
-            RenderUtils.drawScalingTexturedRect(g, POTATO_ICON, avatarX, drawY, AVATAR_SIZE, AVATAR_SIZE, 1500, 1500);
-        } catch (Exception e) {
-            Render2D.shaderRoundedRect(g, avatarX, drawY, AVATAR_SIZE, AVATAR_SIZE, 4, 0xFF8B592D);
-        }
-    }
-
-    private void renderPageIcon(GuiGraphics g, SidebarPage page, int cx, int cy, int color) {
-        switch (page) {
-            case ALL -> { // 3 horizontal stack lines / list icon
-                g.fill(cx - 5, cy - 4, cx + 5, cy - 2, color);
-                g.fill(cx - 5, cy - 1, cx + 5, cy + 1, color);
-                g.fill(cx - 5, cy + 2, cx + 5, cy + 4, color);
+            if (selected) {
+               FarmGui.leafTag(g, r.x(), r.y(), r.h());
             }
-            case GENERAL -> { // Minimalist sliders icon
-                g.fill(cx - 5, cy - 3, cx + 5, cy - 2, color);
-                g.fill(cx - 3, cy - 5, cx - 1, cy - 1, color);
 
-                g.fill(cx - 5, cy, cx + 5, cy + 1, color);
-                g.fill(cx + 1, cy - 2, cx + 3, cy + 2, color);
-
-                g.fill(cx - 5, cy + 3, cx + 5, cy + 4, color);
-                g.fill(cx - 2, cy + 1, cx, cy + 5, color);
+            int size = Math.min(20, Math.min(r.h() - 3, r.w() - 3));
+            int ix = this.layout.labelledSidebar() ? r.x() + 6 : r.x() + (r.w() - size) / 2;
+            FarmGui.sprite(g, item.icon, ix, r.cy() - size / 2, size);
+            if (this.layout.labelledSidebar()) {
+               int tx = ix + size + 8;
+               FarmGui.text(g, this.font, item.label, tx, r.cy() - 9 / 2 + 1, r.right() - tx - 3, !selected && !focus ? -4916 : -1655433);
             }
-            case WAR -> { // Minimalist shield
-                g.fill(cx - 4, cy - 4, cx + 5, cy - 3, color);
-                g.fill(cx - 4, cy - 3, cx - 3, cy + 1, color);
-                g.fill(cx + 4, cy - 3, cx + 5, cy + 1, color);
-                g.fill(cx - 3, cy + 1, cx - 2, cy + 3, color);
-                g.fill(cx + 3, cy + 1, cx + 4, cy + 3, color);
-                g.fill(cx - 2, cy + 3, cx - 1, cy + 4, color);
-                g.fill(cx + 2, cy + 3, cx + 3, cy + 4, color);
-                g.fill(cx - 1, cy + 4, cx + 2, cy + 5, color);
+         }).help(this.layout.labelledSidebar() ? null : item.label));
+      }
+
+      int fy = this.layout.footer().cy() - 9;
+      int inset = this.layout.labelledSidebar() ? 5 : 2;
+      this.addRenderableWidget(
+         FarmWidgets.chip(
+               this.font,
+               new FarmLayout.Rect(b.x() + inset, fy, b.w() - 2 * inset, 18),
+               this.layout.labelledSidebar() ? (this.detail == null ? "ESC · Close" : "ESC · Back") : "Esc",
+               this::back
+            )
+            .help(this.detail == null ? "Close Potsmod" : "Back to the settings list")
+      );
+   }
+
+   private void buildHeader() {
+      FarmLayout.Rect h = this.layout.header();
+      if (this.detail != null) {
+         this.addRenderableWidget(FarmWidgets.icon(new FarmLayout.Rect(h.x() + 8, h.cy() - 9, 20, 18), FarmGui.Icon.PREV, "Back to settings", this::back));
+      }
+
+      this.searchBox = (FarmWidgets.Input)this.addRenderableWidget(
+         new FarmWidgets.Input(this.font, this.layout.search(), "Find a setting", "Find a setting", true)
+      );
+      this.searchBox.setMaxLength(100);
+      this.searchBox.setValue(this.rawSearch);
+      this.searchBox.setResponder(value -> {
+         this.rawSearch = value;
+         String cleaned = value.strip().toLowerCase(Locale.ROOT);
+         if (!cleaned.equals(this.query)) {
+            this.query = cleaned;
+            if (!cleaned.isEmpty()) {
+               this.detail = null;
+               this.activePage = ConfigScreen.Page.ALL;
             }
-            case SOCIAL -> { // Clean message bubble
-                g.fill(cx - 4, cy - 4, cx + 5, cy + 2, color);
-                g.fill(cx - 3, cy - 3, cx + 4, cy + 1, ThemeTokens.SIDEBAR_BG);
-                g.fill(cx - 4, cy + 2, cx - 2, cy + 5, color);
-                g.fill(cx - 2, cy + 2, cx - 1, cy + 4, color);
+
+            this.page = 0;
+            this.retainSearchFocus = true;
+            this.requestRefresh();
+         }
+      });
+   }
+
+   private static String title(SettingSection section) {
+      String var1 = section.id();
+
+      return switch (var1) {
+         case "custom_territory_map" -> "Custom territory map";
+         case "defense_color_overlay" -> "Defense color overlay";
+         case "custom_guild_chat_role" -> "Guild chat roles";
+         case "inventory_calculator" -> "Inventory calculator";
+         default -> section.title();
+      };
+   }
+
+   private static String subtitle(SettingSection section) {
+      String var1 = section.id();
+
+      return switch (var1) {
+         case "custom_territory_map" -> "Use the Potsmod map.";
+         case "defense_color_overlay" -> "Style defense tiers and links.";
+         case "custom_guild_chat_role" -> "Show guild chat ranks.";
+         case "inventory_calculator" -> "Calculate inside your inventory.";
+         default -> section.description();
+      };
+   }
+
+   private void buildOverview() {
+      FarmLayout.Rect b = this.layout.body();
+      List<ConfigScreen.Entry> visible = this.catalog
+         .stream()
+         .filter(e -> this.activePage.category == null || e.section().category() == this.activePage.category)
+         .filter(e -> this.query.isEmpty() || e.searchText().contains(this.query))
+         .toList();
+      int rowHeight = b.h() >= 155 ? 37 : 29;
+      int perPage = FarmLayout.perPage(b.h(), rowHeight);
+      if (this.query.isEmpty() && this.activePage == ConfigScreen.Page.ALL && this.layout.banner().h() > 0) {
+         perPage = Math.min(perPage, FIRST.size());
+      }
+
+      this.pages = FarmLayout.pages(visible.size(), perPage);
+      this.page = Math.clamp((long)this.page, 0, this.pages - 1);
+      int start = this.page * perPage;
+      int count = Math.min(perPage, visible.size() - start);
+      if (this.activePage == ConfigScreen.Page.ALL && this.query.isEmpty() && this.layout.banner().h() > 0 && count > 0) {
+         rowHeight = Math.min(50, Math.max(rowHeight, b.h() / perPage));
+      }
+
+      for (int i = 0; i < count; i++) {
+         ConfigScreen.Entry item = visible.get(i + start);
+         SettingSection section = item.section();
+         FarmLayout.Rect row = new FarmLayout.Rect(b.x() + 1, b.y() + i * rowHeight, b.w() - 2, rowHeight);
+         boolean drillDown = !section.settings().isEmpty();
+         boolean hasToggle = section.hasToggle() || "custom_territory_map".equals(section.id());
+         boolean potsOnlyLocked = "guild_webhooks".equals(section.id()) && !org.pots.potsmod.managers.BackendManager.isGuildMember();
+         int titleRight = drillDown ? row.right() - 28 : row.right() - 8;
+         int toggleX = titleRight - 49;
+         int hitRight = hasToggle ? toggleX - 2 : row.right();
+         FarmLayout.Rect label = new FarmLayout.Rect(row.x(), row.y(), hitRight - row.x(), row.h());
+         FarmWidgets.Action var10001 = new FarmWidgets.Action(label, item.title(), () -> {
+            if (potsOnlyLocked) {
+               return;
             }
-            case OVERLAYS -> { // 2x2 grid
-                g.fill(cx - 4, cy - 4, cx - 1, cy - 1, color);
-                g.fill(cx + 1, cy - 4, cx + 4, cy - 1, color);
-                g.fill(cx - 4, cy + 1, cx - 1, cy + 4, color);
-                g.fill(cx + 1, cy + 1, cx + 4, cy + 4, color);
+            if (drillDown) {
+               this.openDetail(section);
+            } else if (hasToggle) {
+               this.toggleSection(section);
             }
-            case IGNORE -> { // Circle with slash
-                g.fill(cx - 4, cy - 1, cx + 5, cy + 1, color);
-                g.fill(cx - 3, cy - 4, cx + 4, cy - 3, color);
-                g.fill(cx - 3, cy + 3, cx + 4, cy + 4, color);
-                g.fill(cx - 4, cy - 3, cx - 3, cy + 3, color);
-                g.fill(cx + 4, cy - 3, cx + 5, cy + 3, color);
+         }, (g, a) -> {
+            boolean hi = !potsOnlyLocked && (a.isHoveredOrFocused() || drillDown && row.contains((double)this.mouseX, (double)this.mouseY) && this.mouseX >= titleRight);
+            this.paintRow(g, row, hi);
+            int left = row.x() + 12;
+            if (row.w() >= 310) {
+               int number = this.catalog.indexOf(item) + 1;
+               String code = number < 10 ? "0" + number : Integer.toString(number);
+               FarmGui.text(g, this.font, code, left, row.cy() - 3, 21, -4870748);
+               g.fill(left + 17, row.cy() - 6, left + 18, row.cy() + 7, -11975350);
+               left += 25;
             }
-            case BINDS -> { // Keyboard keycap / Command terminal icon
-                g.fill(cx - 4, cy - 4, cx + 5, cy + 4, color);
-                g.fill(cx - 3, cy - 3, cx + 4, cy + 3, ThemeTokens.SIDEBAR_BG);
-                // Inside key accent (slash or command prompt dot)
-                g.fill(cx - 2, cy - 1, cx + 2, cy, color);
-                g.fill(cx - 1, cy - 2, cx, cy + 2, color);
+
+            int y = row.cy() - 10;
+            int titleColor = potsOnlyLocked ? -8355712 : (hi ? -1655433 : -4916);
+            int subColor = potsOnlyLocked ? -10066330 : -3095628;
+            FarmGui.heading(g, this.font, item.title(), left, y, label.right() - 6 - left, 1.14F, titleColor);
+            FarmGui.text(g, this.font, potsOnlyLocked ? "PotatoSigmas [pots] members only" : item.subtitle(), left, y + 13, label.right() - 6 - left, subColor);
+         });
+         String sectionId = section.id();
+
+         this.addRenderableWidget(var10001.help(switch (sectionId) {
+            case "custom_territory_map" -> "Choose between the Potsmod and Wynntils territory maps.";
+            case "defense_color_overlay" -> "Show defense tiers and supply links on the guild map.";
+            default -> item.subtitle();
+         }));
+         if (drillDown) {
+            FarmLayout.Rect arrow = new FarmLayout.Rect(titleRight, row.y(), row.right() - titleRight, row.h());
+            this.addRenderableWidget(new FarmWidgets.Action(arrow, "Open " + item.title(), () -> this.openDetail(section), (g, a) -> {
+               if (a.isFocused()) {
+                  FarmGui.inset(g, arrow.x() + 4, arrow.cy() - 9, 18, 18, -12500169, -1655433);
+               }
+
+               FarmGui.sprite(g, FarmGui.Icon.NEXT, arrow.x() + 5, arrow.cy() - 7, 14);
+            }));
+         }
+
+         if (hasToggle) {
+            this.toggle(
+               new FarmLayout.Rect(toggleX, row.cy() - 10, 42, 20),
+               item.title(),
+               () -> !potsOnlyLocked && this.sectionOn(section),
+               () -> {
+                  if (!potsOnlyLocked) {
+                     this.toggleSection(section);
+                  }
+               },
+               potsOnlyLocked ? "PotatoSigmas [pots] members only" : item.subtitle()
+            );
+         }
+      }
+
+      if (count == 0) {
+         this.detailText.add(new ConfigScreen.RowText("No settings match", "Try a shorter search or another category.", b));
+      }
+
+      this.buildPageButtons();
+   }
+
+   private void paintRow(GuiGraphics g, FarmLayout.Rect r, boolean hover) {
+      if (hover) {
+         g.fill(r.x(), r.y(), r.right(), r.bottom(), -13354961);
+         g.fill(r.x(), r.y() + 2, r.x() + 2, r.bottom() - 2, -1655433);
+      }
+
+      FarmGui.divider(g, r.x() + 12, r.bottom() - 1, r.w() - 24);
+   }
+
+   private void openPage(ConfigScreen.Page target) {
+      switch (target) {
+         case HUD:
+            OverlayManager.openConfig();
+            break;
+         case IGNORE:
+            this.minecraft.setScreen(new IgnoreManagerScreen(this, FeatureManager.getIgnoreFeature()));
+            break;
+         case BINDS:
+            this.minecraft.setScreen(new BindsManagerScreen(this));
+            break;
+         default:
+            this.activePage = target;
+            this.detail = null;
+            this.page = 0;
+            this.rawSearch = this.query = "";
+            this.requestRefresh();
+      }
+   }
+
+   private void openDetail(SettingSection section) {
+      this.originPage = this.activePage;
+      this.originIndex = this.page;
+      this.activePage = ConfigScreen.Page.forCategory(section.category());
+      this.detail = section;
+      this.page = 0;
+      this.requestRefresh();
+   }
+
+   private static BooleanSetting mapToggle(SettingSection section) {
+      for (ConfigSetting<?> setting : section.settings()) {
+         if ("enabled".equals(setting.getId()) && setting instanceof BooleanSetting) {
+            return (BooleanSetting)setting;
+         }
+      }
+
+      return null;
+   }
+
+   private boolean sectionOn(SettingSection section) {
+      if (section.hasToggle()) {
+         return section.isEnabled();
+      } else {
+         BooleanSetting map = mapToggle(section);
+         return map != null && Boolean.TRUE.equals(map.get());
+      }
+   }
+
+   private void toggleSection(SettingSection section) {
+      if (section.hasToggle()) {
+         section.setEnabled(!section.isEnabled());
+         PotsmodConfig.applyFeatureStates();
+         PotsmodConfig.save();
+      } else {
+         BooleanSetting map = mapToggle(section);
+         if (map != null) {
+            map.set(Boolean.valueOf(!Boolean.TRUE.equals(map.get())));
+         }
+      }
+   }
+
+   private void toggle(FarmLayout.Rect r, String title, BooleanSupplier on, Runnable set, String help) {
+      this.addRenderableWidget(new FarmWidgets.Action(r, title + ": " + (on.getAsBoolean() ? "on" : "off"), set, (g, a) -> {
+         boolean state = on.getAsBoolean();
+         String current = a.getMessage().getString();
+         boolean describedAsOn = current.endsWith(": on");
+         if (state != describedAsOn) {
+            a.setMessage(Component.literal(title + ": " + (state ? "on" : "off")));
+         }
+
+         FarmGui.toggle(g, r.x() + (r.w() - 35) / 2, r.cy() - 7, state, a.isHoveredOrFocused());
+      }).help(help));
+   }
+
+   private void buildDetail() {
+      FarmLayout.Rect b = this.layout.body();
+      boolean structuredDefense = "defense_color_overlay".equals(this.detail.id()) && this.detail.settings().size() == 9 && this.layout.wideDefense();
+      int introH = Math.clamp((long)(b.h() / 5), 28, 57);
+      if (this.detail.hasToggle()) {
+         this.toggle(
+            new FarmLayout.Rect(b.right() - 53, b.y() + (introH - 20) / 2, 42, 20),
+            title(this.detail),
+            () -> this.detail != null && this.detail.isEnabled(),
+            () -> this.toggleSection(this.detail),
+            subtitle(this.detail)
+         );
+      }
+
+      if (structuredDefense) {
+         this.buildDefense(b, introH);
+      } else {
+         int rh = b.h() >= 230 ? 34 : 29;
+         int perPage = FarmLayout.perPage(b.h() - introH, rh);
+         List<ConfigSetting<?>> all = this.detail.settings();
+         this.pages = FarmLayout.pages(all.size(), perPage);
+         this.page = Math.clamp((long)this.page, 0, this.pages - 1);
+         int start = this.page * perPage;
+         int end = Math.min(start + perPage, all.size());
+
+         for (int i = start; i < end; i++) {
+            ConfigSetting<?> setting = all.get(i);
+            FarmLayout.Rect row = new FarmLayout.Rect(b.x() + 10, b.y() + introH + (i - start) * rh, b.w() - 20, rh);
+            this.buildRow(row, setting);
+         }
+      }
+
+      this.buildPageButtons();
+   }
+
+   private void buildRow(FarmLayout.Rect row, ConfigSetting<?> setting) {
+      int right = row.right() - 1;
+      int cy = row.cy();
+      int controlW = Math.min(127, Math.max(72, row.w() * 2 / 5));
+      String title = setting.getTitle();
+      String help = setting.getDescription();
+      int l = right - controlW;
+      int labelRoom = l - row.x() - 7;
+      if (setting instanceof BooleanSetting bool) {
+         this.toggle(
+            new FarmLayout.Rect(right - 43, cy - 10, 42, 20),
+            title,
+            () -> Boolean.TRUE.equals(bool.get()),
+            () -> bool.set(Boolean.valueOf(!Boolean.TRUE.equals(bool.get()))),
+            help
+         );
+         labelRoom = row.w() - 51;
+      } else {
+         label51: {
+            if (setting instanceof ChoiceSetting own && "chibi_self".equals(own.getId()) && !"legacy".equals(own.get())) {
+               this.toggle(
+                  new FarmLayout.Rect(right - 43, cy - 10, 42, 20),
+                  title,
+                  () -> "shared".equals(own.get()),
+                  () -> own.set("shared".equals(own.get()) ? "off" : "shared"),
+                  help
+               );
+               labelRoom = row.w() - 51;
+               break label51;
             }
-        }
-    }
 
-    private void renderHeader(GuiGraphics g, int x, int y, int width, int mx, int my) {
-        // Header Right Action Buttons (Search magnifier, Folder import, Play run)
-        int btnSize = 20;
-        int rightMargin = x + width - 12;
+            if (setting instanceof FloatSetting f) {
+               this.addRange(l, right, cy, f);
+            } else if (setting instanceof IntSetting integer) {
+               if (integer.getMax() - integer.getMin() <= 10) {
+                  this.addStepper(l, right, cy, integer);
+               } else {
+                  this.addRange(l, right, cy, integer);
+               }
+            } else if (setting instanceof ColorSetting c) {
+               this.addColor(new FarmLayout.Rect(right - 38, cy - 10, 38, 20), c, title);
+               labelRoom = row.w() - 45;
+            } else if (setting instanceof StringSetting input) {
+               FarmWidgets.Input field = (FarmWidgets.Input)this.addRenderableWidget(
+                  new FarmWidgets.Input(this.font, new FarmLayout.Rect(l, cy - 10, controlW, 20), title, title, false)
+               );
+               field.setMaxLength(input.getMaxLength());
+               field.setValue(input.format());
+               field.setResponder(input::tryParseAndSet);
+               if (help != null && !help.isBlank()) {
+                  field.setTooltip(Tooltip.create(Component.literal(help)));
+               }
+            } else if (setting instanceof ChoiceSetting choice) {
+               FarmLayout.Rect r = new FarmLayout.Rect(l, cy - 10, controlW, 20);
+               this.addRenderableWidget(
+                  new FarmWidgets.Action(r, title + ": " + choice.format(), () -> this.minecraft.setScreen(new FarmValueScreen(this, choice)), (g, a) -> {
+                     this.chipFill(g, r, a.isHoveredOrFocused());
+                     FarmGui.text(g, this.font, choice.format(), r.x() + 6, r.cy() - 9 / 2 + 1, r.w() - 24, -4916);
+                     FarmGui.sprite(g, FarmGui.Icon.NEXT, r.right() - 18, r.cy() - 8, 16);
+                  }).help(help)
+               );
+            } else if (setting instanceof ButtonSetting go) {
+               if (go.getAction() != null) {
+                  this.addRenderableWidget(
+                     FarmWidgets.chip(
+                           this.font, new FarmLayout.Rect(l, cy - 10, controlW, 20), go.getButtonText() == null ? "Open" : go.getButtonText(), go.getAction()
+                        )
+                        .help(help)
+                  );
+               }
+            } else if (setting instanceof KeybindSetting key) {
+               FarmLayout.Rect r = new FarmLayout.Rect(l, cy - 10, controlW, 20);
+               this.addRenderableWidget(new FarmWidgets.Action(r, title + ": " + KeyUtil.getDisplayName(key.get()), () -> {
+                  this.binding = key;
+                  this.bindingLabel = title;
+               }, (g, a) -> {
+                  boolean listening = this.binding == key;
+                  String value = listening ? "Press a key" : KeyUtil.getDisplayName(key.get());
+                  String narrated = title + ": " + value;
+                  if (!narrated.equals(a.getMessage().getString())) {
+                     a.setMessage(Component.literal(narrated));
+                  }
 
-        int playX = rightMargin - btnSize;
-        int folderX = playX - btnSize - 6;
-        int searchBtnX = folderX - btnSize - 6;
-        int btnY = y + (HEADER_HEIGHT - btnSize) / 2;
+                  this.chipFill(g, r, listening || a.isHoveredOrFocused());
+                  FarmGui.centered(g, this.font, value, r.x() + 4, r.y(), r.w() - 8, r.h(), -4916);
+               }).help(help + " Backspace or right-click clears the keybind. Esc cancels."));
+            }
+         }
+      }
 
-        int actionsStartX = searchOpen ? (searchBtnX - 120 + btnSize) : searchBtnX;
-        int tabStartX = x + 12;
-        int tabAreaW = Math.max(40, actionsStartX - 10 - tabStartX);
+      this.detailText.add(new ConfigScreen.RowText(title, help, new FarmLayout.Rect(row.x() + 4, row.y(), labelRoom, row.h())));
+   }
 
-        // Calculate tabs scroll & width
-        int totalTabsW = 0;
-        for (String tabName : currentTabs) {
-            totalTabsW += font.width(GuiStyle.styled(tabName)) + 14;
-        }
-        int maxTabScroll = Math.max(0, totalTabsW - tabAreaW);
-        tabScrollTarget = Math.clamp(tabScrollTarget, -maxTabScroll, 0);
-        tabScroll += (tabScrollTarget - tabScroll) * 0.35;
-        if (Math.abs(tabScrollTarget - tabScroll) < 0.2) tabScroll = tabScrollTarget;
+   private void chipFill(GuiGraphics g, FarmLayout.Rect r, boolean hi) {
+      FarmGui.inset(g, r.x(), r.y(), r.w(), r.h(), hi ? -12500169 : -14934494, hi ? -1655433 : -7966630);
+   }
 
-        // Scissored tabs rendering to prevent overflowing header & screen
-        g.enableScissor(tabStartX, y, tabStartX + tabAreaW, y + HEADER_HEIGHT);
-        int tabX = tabStartX + (int) Math.round(tabScroll);
-        int tabY = y + (HEADER_HEIGHT - font.lineHeight) / 2;
+   private void addColor(FarmLayout.Rect r, ColorSetting c, String label) {
+      this.addRenderableWidget(
+         new FarmWidgets.Action(
+               r,
+               "Edit " + label,
+               () -> this.minecraft.setScreen(new FarmValueScreen(this, c)),
+               (g, a) -> FarmGui.swatch(g, r.x(), r.y(), r.w(), r.h(), c.get(), a.isHoveredOrFocused())
+            )
+            .help(c.getDescription())
+      );
+   }
 
-        for (int i = 0; i < currentTabs.size(); i++) {
-            String tabName = currentTabs.get(i);
-            int tw;
-            boolean isPotatoTitle = (i == 0);
-            int curX = tabX;
+   private void addRange(int left, int right, int cy, ConfigSetting<?> setting) {
+      FarmLayout.Rect number = new FarmLayout.Rect(right - 42, cy - 9, 42, 18);
+      FarmLayout.Rect track = new FarmLayout.Rect(left, cy - 9, right - left - 48, 18);
+      FarmWidgets.Range range = setting instanceof FloatSetting f
+         ? new FarmWidgets.Range(this.font, track, number, f)
+         : new FarmWidgets.Range(this.font, track, number, (IntSetting)setting);
+      this.ranges.add((FarmWidgets.Range)this.addRenderableWidget(range));
+   }
 
-            if (isPotatoTitle) {
-                tabName = "Potato GUI";
-                tw = font.width(GuiStyle.styled(tabName));
+   private void addStepper(int left, int right, int cy, IntSetting integer) {
+      int x = Math.max(left, right - 95);
+      String unit = "border_thickness".equals(integer.getId()) ? " px" : "";
+      this.addRenderableWidget(
+         FarmWidgets.chip(this.font, new FarmLayout.Rect(x, cy - 10, 20, 20), "−", () -> step(integer, -1)).help("Decrease " + integer.getTitle())
+      );
+      this.addRenderableWidget(
+         FarmWidgets.chip(this.font, new FarmLayout.Rect(right - 20, cy - 10, 20, 20), "+", () -> step(integer, 1)).help("Increase " + integer.getTitle())
+      );
+      this.values.add(new ConfigScreen.NumberReadout(x + 21, cy - 9, right - x - 42, integer::get, unit));
+   }
 
-                // Evasive hover behavior: if mouse is close to Potato GUI, smoothly slide away
-                float targetOffset = 0f;
-                int baseY = y + (HEADER_HEIGHT - font.lineHeight) / 2;
-                if (my >= y && my <= y + HEADER_HEIGHT) {
-                    float mouseDist = Math.abs(mx - (curX + evasiveTitleX + tw / 2.0f));
-                    if (mouseDist < 45f) {
-                        float pushDir = (mx < curX + evasiveTitleX + tw / 2.0f) ? 1.0f : -1.0f;
-                        targetOffset = pushDir * (45f - mouseDist) * 1.3f;
-                    }
-                }
-                // Constrain within tab area so it never escapes header / screen bounds
-                float maxOffsetRight = Math.max(0, tabAreaW - tw - 10);
-                targetOffset = Math.clamp(targetOffset, -10f, maxOffsetRight);
-                evasiveTargetX = targetOffset;
-                evasiveTitleX += (evasiveTargetX - evasiveTitleX) * 0.25f;
-                curX += Math.round(evasiveTitleX);
+   private static void step(IntSetting integer, int by) {
+      int now = integer.get();
+      int next = Math.clamp((long)(now + by), integer.getMin(), integer.getMax());
+      if (now != next) {
+         integer.set(Integer.valueOf(next));
+      }
+   }
+
+   private void buildDefense(FarmLayout.Rect b, int intro) {
+      this.pages = 1;
+      this.page = 0;
+      FloatSetting opacity = this.setting("overlay_opacity", FloatSetting.class);
+      IntSetting border = this.setting("border_thickness", IntSetting.class);
+      int right = b.right() - 13;
+      int left = b.x() + 14;
+      int controlsX = b.x() + Math.max(108, b.w() * 43 / 100);
+      int trackRow = Math.clamp((long)(b.h() / 8), 24, 37);
+      int opacityY = b.y() + intro + trackRow / 2;
+      int borderY = opacityY + trackRow;
+      this.addRange(controlsX, right, opacityY, opacity);
+      this.addStepper(controlsX, right, borderY, border);
+      int tierY = borderY + trackRow / 2 + 11;
+      int swY = tierY + 15;
+      int sh = Math.clamp((long)(b.h() / 10), 15, 25);
+      int gap = 4;
+      int sw = (right - left - 4 * gap) / 5;
+
+      for (int i = 0; i < TIER_IDS.size(); i++) {
+         ColorSetting c = this.setting(TIER_IDS.get(i), ColorSetting.class);
+         String label = TIER_LABELS.get(i);
+         FarmLayout.Rect r = new FarmLayout.Rect(left + i * (sw + gap), swY, sw, sh + 14);
+         this.addRenderableWidget(
+            new FarmWidgets.Action(r, "Edit " + label + " defense color", () -> this.minecraft.setScreen(new FarmValueScreen(this, c)), (g, a) -> {
+               FarmGui.swatch(g, r.x(), r.y(), r.w(), sh, c.get(), a.isHoveredOrFocused());
+               FarmGui.centered(g, this.font, label, r.x(), r.y() + sh + 2, r.w(), 12, a.isHoveredOrFocused() ? -1655433 : -4916);
+            }).help(c.getDescription())
+         );
+      }
+
+      int highlightsY = b.bottom() - Math.clamp((long)(b.h() / 12), 12, 24);
+      int centerX = b.x() + b.w() / 2;
+      int midGap = Math.max(66, (right - centerX) / 2);
+      List<ConfigScreen.Swatch> highlights = List.of(
+         new ConfigScreen.Swatch(this.setting("color_conns", ColorSetting.class), "Connections", centerX - 10, highlightsY),
+         new ConfigScreen.Swatch(this.setting("color_externals", ColorSetting.class), "Externals", centerX + midGap, highlightsY)
+      );
+
+      for (int i = 0; i < highlights.size(); i++) {
+         ConfigScreen.Swatch s = highlights.get(i);
+         int end = i + 1 < highlights.size() ? highlights.get(i + 1).x() - 5 : right;
+         FarmLayout.Rect r = new FarmLayout.Rect(s.x(), s.cy() - 10, end - s.x(), 20);
+         this.addRenderableWidget(
+            new FarmWidgets.Action(r, "Edit " + s.label() + " color", () -> this.minecraft.setScreen(new FarmValueScreen(this, s.setting())), (g, a) -> {
+               FarmGui.swatch(g, r.x(), r.y(), 20, r.h(), s.setting().get(), a.isHoveredOrFocused());
+               FarmGui.text(g, this.font, s.label(), r.x() + 25, r.cy() - 9 / 2 + 1, r.w() - 26, a.isHoveredOrFocused() ? -1655433 : -4916);
+            }).help(s.setting().getDescription())
+         );
+      }
+
+      this.defenseDisplay = new ConfigScreen.DefenseDisplay(tierY, highlightsY, highlights.getFirst().x() - 7, opacityY, borderY);
+   }
+
+   private <T extends ConfigSetting<?>> T setting(String id, Class<T> type) {
+      return this.detail
+         .settings()
+         .stream()
+         .filter(c -> id.equals(c.getId()))
+         .filter(type::isInstance)
+         .map(type::cast)
+         .findFirst()
+         .orElseThrow(() -> new IllegalStateException("Missing setting " + id));
+   }
+
+   private void resetDefenseColors() {
+      SettingSection local = this.detail;
+      this.minecraft.setScreen(new ConfirmScreen(approved -> {
+         if (approved && this.detail == local && "defense_color_overlay".equals(local.id())) {
+            PotsmodConfigData d = PotsmodConfig.getData();
+            PotsmodConfigData defaults = new PotsmodConfigData();
+            d.setDefenseColorVeryLow(defaults.getDefenseColorVeryLow());
+            d.setDefenseColorLow(defaults.getDefenseColorLow());
+            d.setDefenseColorMedium(defaults.getDefenseColorMedium());
+            d.setDefenseColorHigh(defaults.getDefenseColorHigh());
+            d.setDefenseColorVeryHigh(defaults.getDefenseColorVeryHigh());
+            d.setHighlightColorConns(defaults.getHighlightColorConns());
+            d.setHighlightColorExternals(defaults.getHighlightColorExternals());
+            PotsmodConfig.save();
+         }
+
+         this.minecraft.setScreen(this);
+      }, Component.literal("Reset defense colors?"), Component.literal("This resets only the defense tier and map highlight colors.")));
+   }
+
+   private void buildPageButtons() {
+      FarmLayout.Rect f = this.layout.footer();
+      int y = f.cy() - 10;
+      if (this.pages > 1) {
+         FarmWidgets.Action a = (FarmWidgets.Action)this.addRenderableWidget(
+            FarmWidgets.icon(new FarmLayout.Rect(f.right() - 53, y, 20, 20), FarmGui.Icon.PREV, "Previous page", () -> this.changePage(-1))
+         );
+         FarmWidgets.Action b = (FarmWidgets.Action)this.addRenderableWidget(
+            FarmWidgets.icon(new FarmLayout.Rect(f.right() - 28, y, 20, 20), FarmGui.Icon.NEXT, "Next page", () -> this.changePage(1))
+         );
+         a.active = this.page > 0;
+         b.active = this.page + 1 < this.pages;
+      }
+
+      if (this.detail != null && "defense_color_overlay".equals(this.detail.id())) {
+         int x = this.pages > 1 ? f.right() - 179 : f.right() - 102;
+         this.addRenderableWidget(FarmWidgets.chip(this.font, new FarmLayout.Rect(x, y, 94, 20), "Reset colors", this::resetDefenseColors));
+      }
+   }
+
+   public void render(GuiGraphics g, int mx, int my, float delta) {
+      if (this.refresh) {
+         this.rebuild(this.retainSearchFocus);
+      }
+
+      this.mouseX = mx;
+      this.mouseY = my;
+      FarmLayout.Rect f = this.layout.window();
+      FarmLayout.Rect rail = this.layout.sidebar();
+      FarmLayout.Rect art = this.layout.banner();
+      FarmLayout.Rect h = this.layout.header();
+      FarmLayout.Rect b = this.layout.body();
+      FarmLayout.Rect footer = this.layout.footer();
+      float elapsed = (float)(System.nanoTime() - this.opened) / 1000000.0F;
+      int dim = (int)(182.0F * Math.clamp(elapsed / (float)Math.max(100, PotsmodConfig.getData().getAnimationTime()), 0.0F, 1.0F));
+      g.fill(0, 0, this.width, this.height, dim << 24 | 1183507);
+      int alpha = Math.round(215.0F + 40.0F * Math.clamp(PotsmodConfig.getData().getGuiOpacity(), 0.0F, 1.0F));
+      FarmGui.frame(g, f.x(), f.y(), f.w(), f.h(), alpha << 24 | 2434089);
+      g.fill(rail.x(), rail.y(), rail.right(), rail.bottom(), -14272722);
+      FarmGui.binding(g, rail.right() - 2, rail.y(), rail.h());
+      int coverSpace = this.layout.footer().y() - this.layout.nav(ConfigScreen.Page.BINDS.ordinal()).bottom();
+      if (this.layout.labelledSidebar() && coverSpace >= 42) {
+         FarmGui.sprig(g, rail.x() + (rail.w() - 28) / 2, this.layout.footer().y() - 32);
+      }
+
+      FarmGui.divider(g, rail.x() + 9, rail.y() + this.layout.logoHeight(), rail.w() - 18);
+      if (this.layout.labelledSidebar()) {
+         int brandX = rail.x() + (rail.w() < 104 ? 38 : 48);
+         int brandY = rail.y() + Math.max(6, this.layout.logoHeight() / 2 - 9);
+         FarmGui.heading(g, this.font, "Potsmod", brandX, brandY, rail.right() - brandX - 4, rail.w() >= 104 ? 1.26F : 1.0F, -4916);
+         if (rail.w() >= 99) {
+            FarmGui.heading(g, this.font, "FIELD NOTES", brandX, brandY + 13, rail.right() - brandX - 4, 0.72F, -1655433);
+         }
+
+         if (this.layout.toolsGap() >= 18) {
+            int toolsY = this.layout.nav(ConfigScreen.Page.HUD.ordinal()).y() - this.layout.toolsGap() + 5;
+            FarmGui.text(g, this.font, "Tools", rail.x() + 12, toolsY, 34, -4870748);
+            FarmGui.divider(g, rail.x() + 46, toolsY + 4, rail.w() - 57);
+         }
+      }
+
+      FarmGui.divider(g, rail.x() + 9, footer.y(), rail.w() - 18);
+      if (art.h() > 0) {
+         PotsmodConfigData farm = PotsmodConfig.getData();
+         BarnClimate.Sky sky = this.backdrop.render(g, art, farm.isBarnDayNight(), farm.isBarnWeather(), farm.isBarnChibiReducedMotion());
+         this.barn
+            .render(
+               g, this.font, art, farm.isBarnChibiEnabled(), farm.isBarnChibiReducedMotion(), farm.isBarnChibiSpeech(), farm.isBarnProps(), sky.landColor()
+            );
+         this.backdrop.rain(g, art, sky);
+         FarmGui.divider(g, art.x(), art.bottom() - 2, art.w());
+      }
+
+      g.fill(h.x(), h.y(), h.right(), h.bottom(), -13553353);
+      FarmGui.divider(g, h.x(), h.bottom() - 1, h.w());
+      int tx = h.x() + (this.detail == null ? 13 : 35);
+      int titleWidth = this.layout.search().x() - tx - 6;
+      String heading = this.detail == null ? (this.query.isEmpty() ? this.activePage.label : "Search results") : this.activePage.label + " settings";
+      if (h.h() >= 36 && titleWidth >= 105) {
+         FarmGui.heading(g, this.font, "POTATO SIGMAS  /  FIELD GUIDE", tx, h.y() + 5, titleWidth, 0.78F, -1655433);
+         FarmGui.heading(g, this.font, heading, tx, h.y() + 18, titleWidth, 1.32F, -4916);
+      } else {
+         FarmGui.heading(g, this.font, heading, tx, h.cy() - 5, titleWidth, 1.06F, -4916);
+      }
+
+      if (this.detail != null) {
+         this.drawDetail(g);
+      }
+
+      for (ConfigScreen.RowText row : this.detailText) {
+         FarmLayout.Rect r = row.bounds();
+         int y = r.cy() - 10;
+         FarmGui.text(g, this.font, row.title(), r.x(), y, r.w(), -4916);
+         FarmGui.text(g, this.font, row.subtitle(), r.x(), y + 12, r.w(), -3095628);
+      }
+
+      for (ConfigScreen.NumberReadout v : this.values) {
+         FarmGui.centered(g, this.font, v.current().getAsInt() + v.units(), v.x(), v.y(), v.w(), 18, -4916);
+      }
+
+      FarmGui.divider(g, footer.x(), footer.y(), footer.w());
+      int footerRoom = footer.w() - (this.pages > 1 ? 83 : 12) - (this.detail != null && "defense_color_overlay".equals(this.detail.id()) ? 102 : 12);
+      String status = this.binding != null
+         ? "Press a key for " + this.bindingLabel
+         : (this.detail == null ? "Choose a setting to open its page." : "Changes apply as you play.");
+      FarmGui.sprite(g, FarmGui.Icon.DIAMOND, footer.x() + 10, footer.cy() - 7, 14);
+      FarmGui.text(g, this.font, status, footer.x() + 27, footer.cy() - 9 / 2 + 1, footerRoom - 20, -3095628);
+      if (this.pages > 1) {
+         FarmGui.centered(g, this.font, this.page + 1 + " / " + this.pages, footer.right() - 88, footer.cy() - 9, 29, 18, -3095628);
+      }
+
+      if (PotsmodConfig.getData().isFieldGuideRopes()) {
+         FieldbookSuspension.draw(g, f);
+      }
+
+      super.render(g, mx, my, delta);
+   }
+
+   private void drawDetail(GuiGraphics g) {
+      FarmLayout.Rect b = this.layout.body();
+      int introH = Math.clamp((long)(b.h() / 5), 28, 57);
+      int left = b.x() + 14;
+      int icon = Math.min(24, introH - 5);
+      int center = b.y() + introH / 2;
+      FarmGui.sprite(g, this.activePage.icon, left, center - icon / 2, icon);
+      int textX = left + icon + 9;
+      int textW = b.right() - textX - (this.detail.hasToggle() ? 57 : 10);
+      FarmGui.heading(g, this.font, title(this.detail), textX, center - 10, textW, 1.22F, -4916);
+      FarmGui.text(g, this.font, subtitle(this.detail), textX, center + 4, textW, -3095628);
+      FarmGui.divider(g, b.x() + 11, b.y() + introH - 1, b.w() - 22);
+      if (this.defenseDisplay != null) {
+         ConfigScreen.DefenseDisplay d = this.defenseDisplay;
+         FarmGui.heading(g, this.font, "Overlay opacity", left, d.opacityY() - 4, 99, 1.05F, -4916);
+         FarmGui.heading(g, this.font, "Border thickness", left, d.borderY() - 4, 99, 1.05F, -4916);
+         FarmGui.divider(g, left, d.tierY() - 7, b.w() - 28);
+         FarmGui.heading(g, this.font, "Defense tiers", left, d.tierY(), 94, 1.08F, -4916);
+         if (b.w() >= 330) {
+            int right = b.right() - 13;
+            FarmGui.centered(g, this.font, "Select a color to edit", right - 112, d.tierY() - 6, 112, 18, -3095628);
+         }
+
+         FarmGui.divider(g, left, d.highlightsY() - 13, b.w() - 28);
+         FarmGui.text(g, this.font, "Map highlights", left, d.highlightsY() - 4, d.highlightsLabelEnd() - left, -4916);
+      }
+   }
+
+   public boolean mouseScrolled(double x, double y, double h, double v) {
+      return this.binding == null && !this.isDragging() && v != 0.0 && (this.layout.body().contains(x, y) || this.layout.footer().contains(x, y))
+         ? this.changePage(v < 0.0 ? 1 : -1)
+         : super.mouseScrolled(x, y, h, v);
+   }
+
+   private boolean changePage(int by) {
+      int now = Math.clamp((long)(this.page + by), 0, this.pages - 1);
+      if (now == this.page) {
+         return false;
+      } else {
+         this.page = now;
+         this.requestRefresh();
+         return true;
+      }
+   }
+
+   public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+      if (this.binding != null) {
+         if (event.button() == 1) {
+            this.binding.set("");
+            this.binding = null;
+         } else if (event.button() > 1) {
+            this.binding.set(Type.MOUSE.getOrCreate(event.button()).getName());
+            this.binding = null;
+         }
+
+         return true;
+      } else {
+         PotsmodConfigData farm = PotsmodConfig.getData();
+         return event.button() == 0
+               && this.barn
+                  .click(
+                     this.layout.banner(),
+                     event.x(),
+                     event.y(),
+                     farm.isBarnChibiEnabled(),
+                     farm.isBarnChibiReducedMotion(),
+                     farm.isBarnChibiDraggable(),
+                     farm.isBarnProps()
+                  )
+            ? true
+            : super.mouseClicked(event, doubleClick);
+      }
+   }
+
+   public boolean mouseDragged(MouseButtonEvent event, double dx, double dy) {
+      return event.button() == 0 && this.barn.drag(this.layout.banner(), event.x(), event.y()) ? true : super.mouseDragged(event, dx, dy);
+   }
+
+   public boolean mouseReleased(MouseButtonEvent event) {
+      return event.button() == 0 && this.barn.release(this.layout.banner(), event.x(), event.y()) ? true : super.mouseReleased(event);
+   }
+
+   public boolean keyPressed(KeyEvent event) {
+      int key = event.key();
+      this.eatSearchSlash = false;
+      if (this.binding == null) {
+         if (key == 256) {
+            if (this.searchBox.isFocused()) {
+               this.clearFocus();
+               if (!this.rawSearch.isEmpty() && this.detail == null) {
+                  this.searchBox.setValue("");
+               }
+
+               return true;
             } else {
-                tw = font.width(GuiStyle.styled(tabName));
+               this.back();
+               return true;
             }
-
-            boolean active = i == selectedTab;
-            boolean hovered = mx >= curX && mx <= curX + tw && my >= y && my <= y + HEADER_HEIGHT
-                    && mx >= tabStartX && mx <= tabStartX + tabAreaW;
-
-            int color;
-            if (isPotatoTitle) {
-                // Goldenish matching a roasted potato color (#F5B545)
-                color = active ? 0xFFF5B545 : (hovered ? 0xFFFFD166 : 0xFFE5A84B);
-            } else {
-                color = active ? ThemeTokens.TEXT_ACTIVE : (hovered ? 0xFFE5A84B : ThemeTokens.TEXT_INACTIVE);
-            }
-
-            g.drawString(font, GuiStyle.styled(tabName), curX, tabY, color, false);
-
-            if (active) {
-                underlineTargetX = curX;
-            }
-
-            tabX += tw + 14;
-        }
-
-        // Animated sliding underline (18px wide)
-        underlineX += (underlineTargetX - underlineX) * 0.25f;
-        int ulX = Math.round(underlineX);
-        int ulY = y + HEADER_HEIGHT - 3;
-        g.fill(ulX, ulY, ulX + 18, ulY + 2, ThemeTokens.TEXT_ACTIVE);
-
-        g.disableScissor();
-
-        // Play button (run action)
-        boolean hoverPlay = mx >= playX && mx <= playX + btnSize && my >= btnY && my <= btnY + btnSize;
-        Render2D.shaderRoundedSurface(g, playX, btnY, btnSize, btnSize, 4, hoverPlay ? 0xFF2F2116 : ThemeTokens.INPUT_BG, ThemeTokens.INPUT_BORDER);
-        renderPlayIcon(g, playX, btnY, hoverPlay ? 0xFFFFF5E4 : ThemeTokens.TEXT_INACTIVE);
-
-        // Folder import button
-        boolean hoverFolder = mx >= folderX && mx <= folderX + btnSize && my >= btnY && my <= btnY + btnSize;
-        Render2D.shaderRoundedSurface(g, folderX, btnY, btnSize, btnSize, 4, hoverFolder ? 0xFF2F2116 : ThemeTokens.INPUT_BG, ThemeTokens.INPUT_BORDER);
-        renderFolderIcon(g, folderX, btnY, hoverFolder ? 0xFFFFF5E4 : ThemeTokens.TEXT_INACTIVE);
-
-        // Magnifier / Search button
-        if (searchOpen) {
-            int inputW = 120;
-            int inputX = searchBtnX - inputW + btnSize;
-            Render2D.shaderRoundedSurface(g, inputX, btnY, inputW, btnSize, 4, ThemeTokens.INPUT_BG, ThemeTokens.INPUT_BORDER_FOCUSED);
-            searchBox.visible = true;
-            searchBox.active = true;
-            searchBox.setEditable(true);
-            GuiStyle.layoutBorderlessEditBox(searchBox, font, inputX + 6, btnY, inputW - 12, btnSize);
-            searchBox.render(g, mx, my, 0);
-        } else {
-            searchBox.visible = false;
-            searchBox.active = false;
-            boolean hoverSearch = mx >= searchBtnX && mx <= searchBtnX + btnSize && my >= btnY && my <= btnY + btnSize;
-            Render2D.shaderRoundedSurface(g, searchBtnX, btnY, btnSize, btnSize, 4, hoverSearch ? 0xFF2F2116 : ThemeTokens.INPUT_BG, ThemeTokens.INPUT_BORDER);
-            renderSearchIcon(g, searchBtnX, btnY, hoverSearch ? 0xFFFFF5E4 : ThemeTokens.TEXT_INACTIVE);
-        }
-    }
-
-    private void renderPlayIcon(GuiGraphics g, int bx, int by, int color) {
-        int cx = bx + 8;
-        int cy = by + 6;
-        g.fill(cx, cy, cx + 1, cy + 9, color);
-        g.fill(cx + 1, cy + 1, cx + 2, cy + 8, color);
-        g.fill(cx + 2, cy + 2, cx + 3, cy + 7, color);
-        g.fill(cx + 3, cy + 3, cx + 4, cy + 6, color);
-        g.fill(cx + 4, cy + 4, cx + 5, cy + 5, color);
-    }
-
-    private void renderFolderIcon(GuiGraphics g, int bx, int by, int color) {
-        int cx = bx + 10;
-        int cy = by + 10;
-        g.fill(cx - 5, cy - 4, cx - 2, cy - 3, color);
-        g.fill(cx - 5, cy - 3, cx + 5, cy + 4, color);
-        g.fill(cx - 4, cy - 2, cx + 4, cy + 3, ThemeTokens.INPUT_BG);
-        g.fill(cx, cy - 1, cx + 1, cy + 2, color);
-        g.fill(cx - 1, cy + 1, cx + 2, cy + 2, color);
-    }
-
-    private void renderSearchIcon(GuiGraphics g, int bx, int by, int color) {
-        int cx = bx + 9;
-        int cy = by + 9;
-        g.fill(cx - 3, cy - 4, cx + 2, cy - 3, color);
-        g.fill(cx - 3, cy + 1, cx + 2, cy + 2, color);
-        g.fill(cx - 4, cy - 3, cx - 3, cy + 1, color);
-        g.fill(cx + 2, cy - 3, cx + 3, cy + 1, color);
-        g.fill(cx + 2, cy + 2, cx + 4, cy + 4, color);
-        g.fill(cx + 3, cy + 3, cx + 5, cy + 5, color);
-    }
-
-    private void renderContentColumns(GuiGraphics g, int x, int y, int width, int height, int mx, int my) {
-        List<SettingCard> cards = pageCards.get(activePage);
-        if (cards == null || cards.isEmpty()) return;
-
-        // Filter cards by tab & search query
-        List<SettingCard> filtered = new ArrayList<>();
-        String tabFilter = selectedTab > 0 && selectedTab < currentTabs.size() ? currentTabs.get(selectedTab) : null;
-
-        for (SettingCard card : cards) {
-            if (tabFilter != null && !card.getTitle().equals(tabFilter)) {
-                continue;
-            }
-            if (!searchQuery.isEmpty()) {
-                String t = card.getTitle().toLowerCase(Locale.ROOT);
-                String d = card.getDescription() != null ? card.getDescription().toLowerCase(Locale.ROOT) : "";
-                if (!t.contains(searchQuery) && !d.contains(searchQuery)) {
-                    continue;
-                }
-            }
-            filtered.add(card);
-        }
-
-        // Two columns calculation
-        int gutter = ThemeTokens.COLUMN_GUTTER;
-        int colW = (width - 24 - gutter) / 2;
-        int leftColX = x + 12;
-        int rightColX = leftColX + colW + gutter;
-
-        // Balance cards into two columns by height
-        List<SettingCard> leftCards = new ArrayList<>();
-        List<SettingCard> rightCards = new ArrayList<>();
-        int leftH = 0;
-        int rightH = 0;
-
-        for (SettingCard card : filtered) {
-            int ch = card.calculateHeight(font, colW);
-            if (leftH <= rightH) {
-                leftCards.add(card);
-                leftH += ch + ThemeTokens.CARD_GAP;
-            } else {
-                rightCards.add(card);
-                rightH += ch + ThemeTokens.CARD_GAP;
-            }
-        }
-
-        int maxContentH = Math.max(leftH, rightH);
-        int maxScroll = Math.max(0, maxContentH - height + 16);
-        clampScroll(maxScroll);
-
-        // Scissor clip for content area
-        g.enableScissor(x + 2, y, x + width - 2, y + height);
-
-        // Render Left Column
-        int curLeftY = y + 8 + (int) Math.round(scroll);
-        for (SettingCard card : leftCards) {
-            card.setPosition(leftColX, curLeftY, colW);
-            card.render(g, font, mx, my);
-            curLeftY += card.getHeight() + ThemeTokens.CARD_GAP;
-        }
-
-        // Render Right Column
-        int curRightY = y + 8 + (int) Math.round(scroll);
-        for (SettingCard card : rightCards) {
-            card.setPosition(rightColX, curRightY, colW);
-            card.render(g, font, mx, my);
-            curRightY += card.getHeight() + ThemeTokens.CARD_GAP;
-        }
-
-        g.disableScissor();
-
-        // Thin auto-hiding scrollbar
-        if (maxScroll > 0) {
-            int barX = x + width - 6;
-            int barH = Math.max(16, Math.round(height * (float) height / (height + maxScroll)));
-            float progress = (float) (-scroll / maxScroll);
-            int thumbY = y + Math.round((height - barH) * progress);
-            Render2D.shaderRoundedRect(g, barX, thumbY, 3, barH, 1, 0x50FFFFFF);
-        }
-    }
-
-    private void renderDropdownPopup(GuiGraphics g, int mx, int my) {
-        List<SettingCard> cards = pageCards.get(activePage);
-        if (cards == null) return;
-        for (SettingCard card : cards) {
-            DropdownControl dd = card.getOpenDropdown();
-            if (dd != null) {
-                dd.renderPopup(g, font, mx, my);
-                return;
-            }
-        }
-    }
-
-    private void clampScroll(int maxScroll) {
-        scrollTarget = Math.clamp(scrollTarget, -maxScroll, 0);
-    }
-
-    private void updateScrollPosition(long dt) {
-        double lerp = 1.0 - Math.pow(0.005, dt / 1000.0);
-        scroll += (scrollTarget - scroll) * Math.min(lerp, 0.6);
-        if (Math.abs(scrollTarget - scroll) < 0.2) {
-            scroll = scrollTarget;
-        }
-    }
-
-    @Override
-    public boolean mouseScrolled(double mouseX, double mouseY, double horizontalAmount, double verticalAmount) {
-        if (mouseY >= panelY && mouseY <= panelY + HEADER_HEIGHT) {
-            tabScrollTarget += verticalAmount * 28;
+         } else if (key == 47 && event.modifiers() == 0 && !(this.getFocused() instanceof EditBox)) {
+            this.setFocused(this.searchBox);
+            this.eatSearchSlash = true;
             return true;
-        }
-        scrollTarget += verticalAmount * 28;
-        return true;
-    }
+         } else {
+            if (!(this.getFocused() instanceof EditBox)) {
+               if (key == 266 && this.changePage(-1)) {
+                  return true;
+               }
 
-    public boolean mouseClicked(double mx, double my, int button) {
-        // Dropdown popup top layer check
-        List<SettingCard> cards = pageCards.get(activePage);
-        if (cards != null) {
-            for (SettingCard card : cards) {
-                DropdownControl dd = card.getOpenDropdown();
-                if (dd != null && dd.isOverPopup(mx, my)) {
-                    return dd.mouseClicked(mx, my, button);
-                }
-            }
-        }
-
-        // Sidebar clicks
-        if (mx >= panelX && mx <= panelX + SIDEBAR_WIDTH) {
-            // Check top pot logo click (Meow sound!)
-            int topPotSize = 18;
-            int topPotX = panelX + (SIDEBAR_WIDTH - topPotSize) / 2;
-            int topPotY = panelY + 7;
-            if (mx >= topPotX - 2 && mx <= topPotX + topPotSize + 2 && my >= topPotY - 2 && my <= topPotY + topPotSize + 2) {
-                org.pots.potsmod.util.ModSounds.playMeow();
-                return true;
+               if (key == 267 && this.changePage(1)) {
+                  return true;
+               }
             }
 
-            int btnSize = 24;
-            int btnX = panelX + (SIDEBAR_WIDTH - btnSize) / 2;
-            int startY = panelY + 32;
-            SidebarPage[] pages = SidebarPage.values();
-
-            for (int i = 0; i < pages.length; i++) {
-                int by = startY + i * 27;
-                if (i >= 4) by += 4;
-                if (mx >= btnX && mx <= btnX + btnSize && my >= by && my <= by + btnSize) {
-                    SidebarPage target = pages[i];
-                    org.pots.potsmod.util.ModSounds.playClick();
-                    if (target == SidebarPage.OVERLAYS) {
-                        org.pots.potsmod.managers.OverlayManager.openConfig();
-                        return true;
-                    }
-                    if (target == SidebarPage.IGNORE) {
-                        minecraft.setScreen(new IgnoreManagerScreen(this, org.pots.potsmod.managers.FeatureManager.getIgnoreFeature()));
-                        return true;
-                    }
-                    if (target == SidebarPage.BINDS) {
-                        minecraft.setScreen(new BindsManagerScreen(this));
-                        return true;
-                    }
-                    activePage = target;
-                    updateTabsForActivePage();
-                    return true;
-                }
+            return super.keyPressed(event);
+         }
+      } else {
+         if (key == 259 || key == 261) {
+            this.binding.set("");
+         } else if (key != 256) {
+            Key k = InputConstants.getKey(event);
+            if (k != InputConstants.UNKNOWN) {
+               this.binding.set(k.getName());
             }
-        }
+         }
 
-        // Header clicks
-        int contentX = panelX + SIDEBAR_WIDTH + 1;
-        int contentW = panelW - SIDEBAR_WIDTH - 2;
+         this.binding = null;
+         return true;
+      }
+   }
 
-        if (my >= panelY && my <= panelY + HEADER_HEIGHT) {
-            int tabStartX = contentX + 12;
-            int rightMargin = contentX + contentW - 12;
-            int btnSize = 20;
-            int playX = rightMargin - btnSize;
-            int folderX = playX - btnSize - 6;
-            int searchBtnX = folderX - btnSize - 6;
-            int actionsStartX = searchOpen ? (searchBtnX - 120 + btnSize) : searchBtnX;
-            int tabAreaW = Math.max(40, actionsStartX - 10 - tabStartX);
-
-            // Tabs inside scissored tabAreaW
-            if (mx >= tabStartX && mx <= tabStartX + tabAreaW) {
-                int tabX = tabStartX + (int) Math.round(tabScroll);
-                for (int i = 0; i < currentTabs.size(); i++) {
-                    String tabName = (i == 0) ? "Potato GUI" : currentTabs.get(i);
-                    int tw = font.width(GuiStyle.styled(tabName));
-                    int curX = (i == 0) ? tabX + Math.round(evasiveTitleX) : tabX;
-                    if (mx >= curX - 4 && mx <= curX + tw + 4) {
-                        org.pots.potsmod.util.ModSounds.playClick();
-                        selectedTab = i;
-                        scroll = scrollTarget = 0;
-                        return true;
-                    }
-                    tabX += tw + 14;
-                }
-            }
-
-            // Right action buttons
-            if (mx >= playX && mx <= playX + btnSize) {
-                org.pots.potsmod.util.ModSounds.playClick();
-                // Play / Run action trigger
-                return true;
-            }
-
-            if (mx >= folderX && mx <= folderX + btnSize) {
-                org.pots.potsmod.util.ModSounds.playClick();
-                // Folder / Import action
-                return true;
-            }
-
-            if (mx >= searchBtnX && mx <= searchBtnX + btnSize) {
-                org.pots.potsmod.util.ModSounds.playClick();
-                searchOpen = !searchOpen;
-                if (searchOpen) {
-                    searchBox.setFocused(true);
-                    this.setFocused(searchBox);
-                } else {
-                    searchBox.setValue("");
-                    searchQuery = "";
-                }
-                return true;
-            }
-        }
-
-        // Setting cards click
-        int contentY = panelY + HEADER_HEIGHT;
-        if (cards != null && my >= contentY && my <= panelY + panelH && mx >= contentX && mx <= contentX + contentW) {
-            String tabFilter = selectedTab > 0 && selectedTab < currentTabs.size() ? currentTabs.get(selectedTab) : null;
-            for (SettingCard card : cards) {
-                if (tabFilter != null && !card.getTitle().equals(tabFilter)) {
-                    continue;
-                }
-                if (!searchQuery.isEmpty()) {
-                    String t = card.getTitle().toLowerCase(Locale.ROOT);
-                    String d = card.getDescription() != null ? card.getDescription().toLowerCase(Locale.ROOT) : "";
-                    if (!t.contains(searchQuery) && !d.contains(searchQuery)) {
-                        continue;
-                    }
-                }
-                if (card.mouseClicked(mx, my, button)) {
-                    return true;
-                }
-            }
-        }
-
-        return false;
-    }
-
-    @Override
-    public boolean mouseClicked(net.minecraft.client.input.MouseButtonEvent event, boolean doubleClick) {
-        if (mouseClicked(event.x(), event.y(), event.button())) {
+   public boolean charTyped(CharacterEvent e) {
+      if (this.eatSearchSlash) {
+         this.eatSearchSlash = false;
+         if (e.codepoint() == 47) {
             return true;
-        }
-        return super.mouseClicked(event, doubleClick);
-    }
+         }
+      }
 
-    public boolean mouseReleased(double mouseX, double mouseY, int button) {
-        List<SettingCard> cards = pageCards.get(activePage);
-        if (cards != null) {
-            for (SettingCard card : cards) {
-                if (card.mouseReleased(mouseX, mouseY, button)) return true;
-            }
-        }
-        return false;
-    }
+      return super.charTyped(e);
+   }
 
-    @Override
-    public boolean mouseReleased(net.minecraft.client.input.MouseButtonEvent event) {
-        if (mouseReleased(event.x(), event.y(), event.button())) {
-            return true;
-        }
-        return super.mouseReleased(event);
-    }
+   private void back() {
+      if (this.detail != null) {
+         this.detail = null;
+         this.activePage = this.originPage;
+         this.page = this.originIndex;
+         this.requestRefresh();
+      } else {
+         this.onClose();
+      }
+   }
 
-    public boolean mouseDragged(double mouseX, double mouseY, int button, double deltaX, double deltaY) {
-        List<SettingCard> cards = pageCards.get(activePage);
-        if (cards != null) {
-            for (SettingCard card : cards) {
-                card.mouseDragged(mouseX, mouseY, button);
-            }
-        }
-        return false;
-    }
+   private void finishDrags() {
+      this.barn.cancelDrag();
+      this.ranges.forEach(FarmWidgets.Range::finishDrag);
+   }
 
-    @Override
-    public boolean mouseDragged(net.minecraft.client.input.MouseButtonEvent event, double deltaX, double deltaY) {
-        if (mouseDragged(event.x(), event.y(), event.button(), deltaX, deltaY)) {
-            return true;
-        }
-        return super.mouseDragged(event, deltaX, deltaY);
-    }
+   public void removed() {
+      this.saveUiState();
+      this.finishDrags();
+      this.binding = null;
+      super.removed();
+   }
 
-    @Override
-    public boolean keyPressed(net.minecraft.client.input.KeyEvent event) {
-        if (KeybindChip.getActiveCapturing() != null) {
-            return KeybindChip.getActiveCapturing().keyPressed(event);
-        }
+   public boolean shouldPreparePortalSnapshot() {
+      return false;
+   }
 
-        // ESC behavior: closes dropdown/search first, then screen
-        if (event.key() == GLFW.GLFW_KEY_ESCAPE) {
-            List<SettingCard> cards = pageCards.get(activePage);
-            if (cards != null) {
-                for (SettingCard card : cards) {
-                    DropdownControl dd = card.getOpenDropdown();
-                    if (dd != null) {
-                        dd.setOpen(false);
-                        return true;
-                    }
-                }
-            }
+   public void preparePortalSnapshotOffscreen() {
+   }
 
-            if (searchOpen) {
-                searchOpen = false;
-                searchBox.setValue("");
-                searchQuery = "";
-                return true;
-            }
+   public void renderPortalTransition(GuiGraphics g) {
+   }
 
-            onClose();
-            return true;
-        }
+   public void onClose() {
+      this.finishDrags();
+      this.binding = null;
+      KeybindChip.clearActiveCapturing();
+      PotsmodConfig.save();
+      if (this.minecraft != null) {
+         this.minecraft.setScreen(this.parent);
+      }
+   }
 
-        List<SettingCard> cards = pageCards.get(activePage);
-        if (cards != null) {
-            for (SettingCard card : cards) {
-                if (card.keyPressed(event)) return true;
-            }
-        }
+   public void renderBackground(GuiGraphics g, int mx, int my, float delta) {
+   }
 
-        return super.keyPressed(event);
-    }
+   public boolean isPauseScreen() {
+      return false;
+   }
 
-    public boolean shouldPreparePortalSnapshot() {
-        return false;
-    }
+   private static record DefenseDisplay(int tierY, int highlightsY, int highlightsLabelEnd, int opacityY, int borderY) {
+   }
 
-    public void preparePortalSnapshotOffscreen() {
-    }
+   private static record Entry(SettingSection section, String title, String subtitle, String searchText) {
+   }
 
-    public void renderPortalTransition(GuiGraphics g) {
-    }
+   private static record NumberReadout(int x, int y, int w, IntSupplier current, String units) {
+   }
 
-    @Override
-    public void onClose() {
-        KeybindChip.clearActiveCapturing();
-        PotsmodConfig.save();
-        if (minecraft != null) {
-            minecraft.setScreen(parent);
-        }
-    }
+   private static enum Page {
+      ALL("All settings", FarmGui.Icon.GRID, null),
+      GENERAL("General", FarmGui.Icon.SLIDERS, SettingCategory.GENERAL),
+      WAR("War", FarmGui.Icon.SHIELD, SettingCategory.WAR),
+      SOCIAL("Social", FarmGui.Icon.CHAT, SettingCategory.SOCIAL),
+      HUD("HUD editor", FarmGui.Icon.HUD, null),
+      IGNORE("Ignore list", FarmGui.Icon.IGNORE, null),
+      BINDS("Keybinds", FarmGui.Icon.KEYS, null);
 
-    @Override
-    public boolean isPauseScreen() {
-        return false;
-    }
+      final String label;
+      final FarmGui.Icon icon;
+      final SettingCategory category;
+
+      private Page(String label, FarmGui.Icon icon, SettingCategory category) {
+         this.label = label;
+         this.icon = icon;
+         this.category = category;
+      }
+
+      static ConfigScreen.Page forCategory(SettingCategory category) {
+         return switch (category) {
+            case GENERAL -> GENERAL;
+            case WAR -> WAR;
+            case SOCIAL -> SOCIAL;
+         };
+      }
+   }
+
+   private static record RowText(String title, String subtitle, FarmLayout.Rect bounds) {
+   }
+
+   private static record Swatch(ColorSetting setting, String label, int x, int cy) {
+   }
 }

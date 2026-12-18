@@ -9,33 +9,31 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix3x2f;
 
-public record GradientQuad(Matrix3x2f pose, int left, int right, int top, int bottom, ScreenRectangle scissorArea,
-                           int hueColor) implements GuiElementRenderState {
+public record GradientQuad(Matrix3x2f pose, int left, int right, int top, int bottom, ScreenRectangle scissorArea, int hueColor)
+   implements GuiElementRenderState {
+   public void buildVertices(VertexConsumer vertices) {
+      vertices.addVertexWith2DPose(this.pose, (float)this.left, (float)this.top).setColor(-1);
+      vertices.addVertexWith2DPose(this.pose, (float)this.left, (float)this.bottom).setColor(-1);
+      vertices.addVertexWith2DPose(this.pose, (float)this.right, (float)this.bottom).setColor(this.hueColor);
+      vertices.addVertexWith2DPose(this.pose, (float)this.right, (float)this.top).setColor(this.hueColor);
+      vertices.addVertexWith2DPose(this.pose, (float)this.left, (float)this.top).setColor(0);
+      vertices.addVertexWith2DPose(this.pose, (float)this.left, (float)this.bottom).setColor(-16777216);
+      vertices.addVertexWith2DPose(this.pose, (float)this.right, (float)this.bottom).setColor(-16777216);
+      vertices.addVertexWith2DPose(this.pose, (float)this.right, (float)this.top).setColor(0);
+   }
 
-    @Override
-    public void buildVertices(VertexConsumer vertices) {
-        vertices.addVertexWith2DPose(pose, left, top).setColor(0xFFFFFFFF);
-        vertices.addVertexWith2DPose(pose, left, bottom).setColor(0xFFFFFFFF);
-        vertices.addVertexWith2DPose(pose, right, bottom).setColor(hueColor);
-        vertices.addVertexWith2DPose(pose, right, top).setColor(hueColor);
-        vertices.addVertexWith2DPose(pose, left, top).setColor(0x00000000);
-        vertices.addVertexWith2DPose(pose, left, bottom).setColor(0xFF000000);
-        vertices.addVertexWith2DPose(pose, right, bottom).setColor(0xFF000000);
-        vertices.addVertexWith2DPose(pose, right, top).setColor(0x00000000);
-    }
+   @NotNull
+   public RenderPipeline pipeline() {
+      return net.minecraft.client.renderer.RenderPipelines.GUI;
+   }
 
-    @Override
-    public @NotNull RenderPipeline pipeline() {
-        return net.minecraft.client.renderer.RenderPipelines.GUI;
-    }
+   @NotNull
+   public TextureSetup textureSetup() {
+      return TextureSetup.noTexture();
+   }
 
-    @Override
-    public @NotNull TextureSetup textureSetup() {
-        return TextureSetup.noTexture();
-    }
-
-    @Override
-    public @Nullable ScreenRectangle bounds() {
-        return scissorArea().intersection(new ScreenRectangle(left(), top(), right() - left(), bottom() - top()));
-    }
+   @Nullable
+   public ScreenRectangle bounds() {
+      return this.scissorArea().intersection(new ScreenRectangle(this.left(), this.top(), this.right() - this.left(), this.bottom() - this.top()));
+   }
 }

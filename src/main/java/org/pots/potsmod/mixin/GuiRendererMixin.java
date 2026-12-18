@@ -9,17 +9,17 @@ import org.pots.potsmod.gui.render.GuiRenderTargetOverride;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 
-@Mixin(GuiRenderer.class)
+@Mixin({GuiRenderer.class})
 public abstract class GuiRendererMixin {
-    @WrapOperation(
-            method = "draw",
-            at = @At(
-                    value = "INVOKE",
-                    target = "Lnet/minecraft/client/Minecraft;getMainRenderTarget()Lcom/mojang/blaze3d/pipeline/RenderTarget;"
-            )
-    )
-    private RenderTarget rmod$overrideGuiRenderTarget(Minecraft instance, Operation<RenderTarget> original) {
-        RenderTarget override = GuiRenderTargetOverride.get();
-        return override != null ? override : original.call(instance);
-    }
+   @WrapOperation(
+      method = {"draw"},
+      at = {@At(
+         value = "INVOKE",
+         target = "Lnet/minecraft/client/Minecraft;getMainRenderTarget()Lcom/mojang/blaze3d/pipeline/RenderTarget;"
+      )}
+   )
+   private RenderTarget rmod$overrideGuiRenderTarget(Minecraft instance, Operation<RenderTarget> original) {
+      RenderTarget override = GuiRenderTargetOverride.get();
+      return override != null ? override : (RenderTarget)original.call(new Object[]{instance});
+   }
 }

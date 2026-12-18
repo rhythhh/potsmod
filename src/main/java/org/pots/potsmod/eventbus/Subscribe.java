@@ -6,9 +6,9 @@ import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 
 @Retention(RetentionPolicy.RUNTIME)
-@Target(ElementType.METHOD)
+@Target({ElementType.METHOD})
 public @interface Subscribe {
-    Preference value() default Preference.POOL;
+   Preference value() default Preference.POOL;
 
-    int priority() default 100;
+   int priority() default 100;
 }
