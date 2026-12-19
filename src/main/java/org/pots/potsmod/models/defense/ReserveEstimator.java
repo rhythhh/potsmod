@@ -156,6 +156,12 @@ public final class ReserveEstimator {
    }
 
    public static record Sample(int held, int limit, int generation, int period, int phase) {
+      public boolean hasStockSignal() {
+         // No balance and no local generation don't distinguish a genuine zero upgrade
+         // from an empty or unfunded stockpile. Keep the row for provenance, not as evidence.
+         return valid() && this.held < this.limit && (this.held > 0 || this.generation > 0);
+      }
+
       public boolean valid() {
          return this.held >= 0
             && this.limit > 0

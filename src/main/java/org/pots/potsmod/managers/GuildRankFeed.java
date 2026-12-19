@@ -22,6 +22,7 @@ import org.pots.potsmod.util.AtomicFiles;
 
 final class GuildRankFeed {
    static final long MAX_AGE_MS = TimeUnit.MINUTES.toMillis(30L);
+   static final String PALETTE_MEDIA_TYPE = "application/vnd.potatosigmas.rank-palette+json";
    private static final int LIMIT = 262144;
    private static final int MAX_ROWS = 500;
    private static final Pattern NAME = Pattern.compile("[a-zA-Z0-9_]{1,16}");
@@ -69,7 +70,7 @@ final class GuildRankFeed {
          request.setInstanceFollowRedirects(false);
          request.setConnectTimeout(5000);
          request.setReadTimeout(8000);
-         request.setRequestProperty("Accept", "application/json");
+         request.setRequestProperty("Accept", PALETTE_MEDIA_TYPE + ", application/json");
 
          byte[] var5;
          try {
@@ -79,7 +80,7 @@ final class GuildRankFeed {
             }
 
             String type = request.getContentType();
-            if (type == null || !"application/json".equalsIgnoreCase(type.split(";", 2)[0].strip()) || request.getContentLengthLong() > 262144L) {
+            if (type == null || !isJsonResponse(type) || request.getContentLengthLong() > 262144L) {
                throw invalid();
             }
 
@@ -94,6 +95,11 @@ final class GuildRankFeed {
       } else {
          throw new IOException("Expected a public HTTPS rank endpoint");
       }
+   }
+
+   private static boolean isJsonResponse(String contentType) {
+      String mediaType = contentType.split(";", 2)[0].strip();
+      return "application/json".equalsIgnoreCase(mediaType) || PALETTE_MEDIA_TYPE.equalsIgnoreCase(mediaType);
    }
 
    private static byte[] bounded(InputStream stream) throws IOException {
@@ -135,7 +141,6 @@ final class GuildRankFeed {
                String name = string(row, "name");
                String title = string(row, "title");
                String ink = string(row, "rankColor");
-               String ink2 = firstNonNull(string(row, "rankColor2"), string(row, "color2"), string(row, "secondaryColor"));
                if (name != null
                   && NAME.matcher(name).matches()
                   && title != null
@@ -146,9 +151,7 @@ final class GuildRankFeed {
                   && COLOR.matcher(ink).matches()) {
                   String key = name.toLowerCase(Locale.ROOT);
                   int c1 = Integer.parseInt(ink.substring(1), 16);
-                  Integer c2 = ink2 != null && COLOR.matcher(ink2).matches()
-                     ? Integer.parseInt(ink2.substring(1), 16)
-                     : null;
+                  Integer c2 = secondaryColor(row);
                   GuildRankFeed.Role role = new GuildRankFeed.Role(name, title.strip(), c1, c2);
                   if (out.putIfAbsent(key, role) != null) {
                      conflicts.add(key);
@@ -168,43 +171,16 @@ final class GuildRankFeed {
       }
    }
 
-   private static String firstNonNull(String a, String b, String c) {
-      return a != null ? a : (b != null ? b : c);
-   }
-
-   private static int deriveGradientColor2(String title, int c1) {
-      if (title != null) {
-         switch (title.toLowerCase(Locale.ROOT)) {
-            case "pots":
-               return 0xECD6B6;
-            case "farmer":
-               return 0xFF8C3B;
-            case "harvester":
-               return 0xF2744E;
-            case "cultivator":
-               return 0xF59652;
-            case "agronomist":
-               return 0xE27E4F;
-            case "scarecrow":
-               return 0xDC8A58;
-            case "seedling":
-               return 0xFCD67E;
-            case "yukon":
-               return 0xFBC968;
-            case "russet":
-               return 0xF4D08E;
-            default:
-               break;
+   private static Integer secondaryColor(JsonObject row) {
+      // Prefer the canonical field. An explicit null or invalid value is a solid role,
+      // not permission to fabricate a secondary color or override it with an alias.
+      for (String key : new String[]{"rankColor2", "color2", "secondaryColor"}) {
+         if (row.has(key)) {
+            String ink = string(row, key);
+            return ink != null && COLOR.matcher(ink).matches() ? Integer.parseInt(ink.substring(1), 16) : null;
          }
       }
-      int r = (c1 >> 16) & 0xFF;
-      int g = (c1 >> 8) & 0xFF;
-      int b = c1 & 0xFF;
-      int r2 = Math.min(255, r + Math.round((255 - r) * 0.55F));
-      int g2 = Math.min(255, g + Math.round((235 - g) * 0.55F));
-      int b2 = Math.min(255, b + Math.round((185 - b) * 0.45F));
-      int c2 = (r2 << 16) | (g2 << 8) | b2;
-      return c2 == c1 ? 0xECD6B6 : c2;
+      return null;
    }
 
    private static String string(JsonObject row, String key) {

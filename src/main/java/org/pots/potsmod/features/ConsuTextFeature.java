@@ -1,7 +1,7 @@
 package org.pots.potsmod.features;
 
 import com.google.gson.Gson;
-import com.google.gson.JsonSyntaxException;
+import com.google.gson.JsonParseException;
 import com.google.gson.reflect.TypeToken;
 import com.wynntils.core.components.Models;
 import com.wynntils.core.text.StyledText;
@@ -42,6 +42,7 @@ import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.component.CustomData;
+import org.pots.potsmod.PotsmodClient;
 import org.pots.potsmod.config.PotsmodConfig;
 import org.pots.potsmod.eventbus.REventBus;
 import org.pots.potsmod.eventbus.Subscribe;
@@ -130,17 +131,13 @@ public class ConsuTextFeature extends Feature {
             clearMetadata(stack);
          } else if (!statLabels().isEmpty()) {
             ConsuTextFeature.StoredMetadata previous = storedMetadata(stack);
-            Optional<ConsuTextFeature.DetectedConsumable> detected = detect(stack);
+            Optional<ConsuTextFeature.DetectedConsumable> detected = detect(stack, previous);
             if (detected.isEmpty()) {
                preserveStoredModel(stack, previous);
             } else {
                ConsuTextFeature.DetectedConsumable consumable = detected.get();
                Identifier model = customModel(consumable.label(), consumable.type());
-               clearMetadata(stack);
-               writeMetadata(stack, consumable.text(), model);
-               if (model != null) {
-                  stack.set(DataComponents.ITEM_MODEL, model);
-               }
+               updateDetectedMetadata(stack, previous, consumable.text(), model);
             }
          }
       }
@@ -184,34 +181,31 @@ public class ConsuTextFeature extends Feature {
       }
 
       if (labels.isEmpty()) {
-         labels.addAll(parseLabels(FileUtils.readFile("assets/potsmod/consumable_labels.json")));
+         try {
+            labels.addAll(parseLabels(FileUtils.readFile("assets/potsmod/consumable_labels.json")));
+         } catch (RuntimeException error) {
+            PotsmodClient.LOGGER.warn("Could not read bundled consumable labels; keeping the last usable labels", error);
+            return statLabels;
+         }
       }
 
-      return labels.stream()
-         .filter(label -> label != null && label.ids() != null && !label.ids().isEmpty() && label.alias() != null && !label.alias().isBlank())
-         .toList();
+      return labels.isEmpty() ? statLabels : List.copyOf(labels);
    }
 
    private static List<StatLabel> readLabels(Resource resource) {
-      try {
-         List var2;
-         try (InputStream stream = resource.open()) {
-            var2 = parseLabels(new String(stream.readAllBytes(), StandardCharsets.UTF_8));
-         }
-
-         return var2;
-      } catch (IOException var6) {
-         throw new RuntimeException("Failed to read consumable labels: " + LABELS, var6);
+      try (InputStream stream = resource.open()) {
+         return parseLabels(new String(stream.readAllBytes(), StandardCharsets.UTF_8));
+      } catch (IOException | JsonParseException error) {
+         PotsmodClient.LOGGER.warn("Skipping unreadable consumable labels in resource pack {}", resource.sourcePackId(), error);
+         return List.of();
       }
    }
 
    private static List<StatLabel> parseLabels(String json) {
-      try {
-         List<StatLabel> labels = (List<StatLabel>)GSON.fromJson(json, LABEL_LIST_TYPE);
-         return labels == null ? List.of() : labels;
-      } catch (JsonSyntaxException var2) {
-         throw new RuntimeException("Invalid consumable labels JSON: " + LABELS, var2);
-      }
+      List<StatLabel> labels = GSON.fromJson(json, LABEL_LIST_TYPE);
+      return labels == null ? List.of() : labels.stream()
+         .filter(label -> label != null && label.ids() != null && !label.ids().isEmpty() && label.alias() != null && !label.alias().isBlank())
+         .toList();
    }
 
    private static Set<Identifier> scanTextureModels(ResourceManager resources) {
@@ -263,8 +257,8 @@ public class ConsuTextFeature extends Feature {
       }
    }
 
-   private static Optional<ConsuTextFeature.DetectedConsumable> detect(ItemStack stack) {
-      Optional<CraftedConsumableItem> wynnItem = craftedConsumable(stack);
+   private static Optional<ConsuTextFeature.DetectedConsumable> detect(ItemStack stack, ConsuTextFeature.StoredMetadata stored) {
+      Optional<CraftedConsumableItem> wynnItem = craftedConsumable(stack, stored);
       if (!wynnItem.isEmpty() && isTypedConsumable(wynnItem.get().getConsumableType())) {
          CraftedConsumableItem consumable = wynnItem.get();
          List<StatActualValue> identifications = consumable.getIdentifications();
@@ -277,12 +271,11 @@ public class ConsuTextFeature extends Feature {
       }
    }
 
-   private static Optional<CraftedConsumableItem> craftedConsumable(ItemStack stack) {
+   private static Optional<CraftedConsumableItem> craftedConsumable(ItemStack stack, ConsuTextFeature.StoredMetadata stored) {
       Optional<CraftedConsumableItem> consumable = parseConsu(stack);
       if (consumable.isPresent()) {
          return consumable;
       } else {
-         ConsuTextFeature.StoredMetadata stored = storedMetadata(stack);
          Identifier currentModel = (Identifier)stack.get(DataComponents.ITEM_MODEL);
          if (stored.model() != null && stored.model().equals(currentModel)) {
             stack.remove(DataComponents.ITEM_MODEL);
@@ -342,7 +335,7 @@ public class ConsuTextFeature extends Feature {
       String category = resolveTextureCategory(PotsmodConfig.getData().getConsumableTextureCategory());
       if (!"no_change".equals(category) && label.texture() != null && !label.texture().isBlank()) {
          Identifier model = categoryTexture(category, label.texture(), type);
-         return textureModels.contains(model) ? model : null;
+         return model != null && textureModels.contains(model) ? model : null;
       } else {
          return null;
       }
@@ -361,7 +354,7 @@ public class ConsuTextFeature extends Feature {
          path = path.substring(0, path.length() - 1);
       }
 
-      return Identifier.fromNamespaceAndPath(namespace, path + "/" + texture.trim() + "/" + type.name().toLowerCase(Locale.ROOT));
+      return Identifier.tryBuild(namespace, path + "/" + texture.trim() + "/" + type.name().toLowerCase(Locale.ROOT));
    }
 
    private static void clearMetadata(ItemStack stack) {
@@ -394,8 +387,25 @@ public class ConsuTextFeature extends Feature {
          tag.putString("LABELTXT", label);
          if (model != null) {
             tag.putString("CUSTOM_MODEL", model.toString());
+         } else {
+            tag.remove("CUSTOM_MODEL");
          }
       });
+   }
+
+   private static void updateDetectedMetadata(ItemStack stack, StoredMetadata previous, String label, Identifier model) {
+      // Several render hooks can visit the same item every frame. Leave its
+      // components untouched once the label and model are already current.
+      if (!previous.matches(label, model)) {
+         writeMetadata(stack, label, model);
+      }
+
+      Identifier current = stack.get(DataComponents.ITEM_MODEL);
+      if (model != null && !model.equals(current)) {
+         stack.set(DataComponents.ITEM_MODEL, model);
+      } else if (model == null && previous.model() != null && previous.model().equals(current)) {
+         stack.remove(DataComponents.ITEM_MODEL);
+      }
    }
 
    private static ConsuTextFeature.StoredMetadata storedMetadata(ItemStack stack) {
@@ -405,7 +415,11 @@ public class ConsuTextFeature extends Feature {
             return ConsuTextFeature.StoredMetadata.EMPTY;
          } else {
             CompoundTag tag = data.copyTag();
-            return new ConsuTextFeature.StoredMetadata(tag.getStringOr("LABELTXT", ""), identifier(tag.getStringOr("CUSTOM_MODEL", "")));
+            String modelTag = tag.getStringOr("CUSTOM_MODEL", null);
+            // Distinguish an absent override from a malformed older override
+            // so the latter gets removed on the next successful detection.
+            if (modelTag == null && tag.contains("CUSTOM_MODEL")) modelTag = "";
+            return new ConsuTextFeature.StoredMetadata(tag.getStringOr("LABELTXT", ""), identifier(modelTag), modelTag);
          }
       } else {
          return ConsuTextFeature.StoredMetadata.EMPTY;
@@ -413,9 +427,10 @@ public class ConsuTextFeature extends Feature {
    }
 
    private static void renderLabel(GuiGraphics context, ItemStack stack, int itemX, int itemY) {
-      String label = storedMetadata(stack).label();
+      ConsuTextFeature.StoredMetadata stored = storedMetadata(stack);
+      String label = stored.label();
       if (label.isBlank() && stack != null && !stack.isEmpty() && !statLabels().isEmpty()) {
-         label = detect(stack).map(ConsuTextFeature.DetectedConsumable::text).orElse("");
+         label = detect(stack, stored).map(ConsuTextFeature.DetectedConsumable::text).orElse("");
       }
 
       if (!label.isBlank()) {
@@ -438,7 +453,7 @@ public class ConsuTextFeature extends Feature {
          String trimmed = value.trim();
          int separator = trimmed.indexOf(58);
          return separator > 0 && separator < trimmed.length() - 1
-            ? Identifier.fromNamespaceAndPath(trimmed.substring(0, separator), trimmed.substring(separator + 1))
+            ? Identifier.tryBuild(trimmed.substring(0, separator), trimmed.substring(separator + 1))
             : null;
       } else {
          return null;
@@ -481,7 +496,11 @@ public class ConsuTextFeature extends Feature {
    private static record DetectedConsumable(ConsumableType type, StatLabel label, String text) {
    }
 
-   private static record StoredMetadata(String label, Identifier model) {
-      private static final ConsuTextFeature.StoredMetadata EMPTY = new ConsuTextFeature.StoredMetadata("", null);
+   private static record StoredMetadata(String label, Identifier model, String modelTag) {
+      private static final ConsuTextFeature.StoredMetadata EMPTY = new ConsuTextFeature.StoredMetadata("", null, null);
+
+      boolean matches(String wantedLabel, Identifier wantedModel) {
+         return label.equals(wantedLabel) && Objects.equals(modelTag, wantedModel == null ? null : wantedModel.toString());
+      }
    }
 }

@@ -5,7 +5,7 @@
   "name": "potsmod",
   "description": "Potato.",
   "authors": [
-    "pots"
+    "rhythhh"
   ],
   "contributors": [
     "Nerfuria (Original Nia Mod)",
@@ -31,6 +31,7 @@
   ],
   "depends": {
     "fabricloader": ">=${loader_version}",
+    "fabric-api": ">=${fabric_api_version}",
     "wynntils": ">=${wynntils_version}",
     "minecraft": "${minecraft_version}"
   },

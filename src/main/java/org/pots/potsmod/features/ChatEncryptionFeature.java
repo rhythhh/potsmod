@@ -22,6 +22,7 @@ import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.network.chat.Style;
 import net.minecraft.network.chat.HoverEvent.ShowText;
 import org.pots.potsmod.config.PotsmodConfig;
+import org.pots.potsmod.chat.GuildChatPrivacy;
 import org.pots.potsmod.eventbus.REventBus;
 import org.pots.potsmod.eventbus.Subscribe;
 import org.pots.potsmod.models.events.ChatModifyEvent;
@@ -40,17 +41,7 @@ public class ChatEncryptionFeature extends Feature {
    private static final SecureRandom SECURE_RANDOM = new SecureRandom();
 
    public static boolean isEncryptedMessage(String text) {
-      if (text == null) {
-         return false;
-      } else {
-         int start = text.indexOf("£\udb8d\ude37-");
-         if (start != -1 && text.indexOf("-\udb8d\ude37$", start + "£\udb8d\ude37-".length()) != -1) {
-            return true;
-         } else {
-            int pound = text.indexOf("£-");
-            return pound != -1 && text.indexOf("-$", pound + 2) != -1 ? true : text.contains("£") && text.contains("$") && text.contains("- -");
-         }
-      }
+      return GuildChatPrivacy.hasPrivateWireText(text);
    }
 
    private static String encode(byte[] bytes) {
@@ -194,7 +185,7 @@ public class ChatEncryptionFeature extends Feature {
          String decoded = this.decodeMessage(string);
          if (!decoded.equals(string)) {
             copy.append(Component.literal(string.substring(0, string.indexOf("£\udb8d\ude37-"))).withStyle(style));
-            style = style.withHoverEvent(new ShowText(Component.nullToEmpty("This message was encoded with potsmod"))).withUnderlined(true);
+            style = style.withHoverEvent(new ShowText(Component.literal(GuildChatPrivacy.LOCAL_PRIVATE_HOVER))).withUnderlined(true);
          }
 
          copy.append(Component.literal(decoded).withStyle(style));

@@ -11,6 +11,7 @@ import com.wynntils.models.territories.type.TerritoryUpgrade.Level;
 import com.wynntils.services.map.pois.TerritoryPoi;
 import com.wynntils.utils.type.CappedValue;
 import com.wynntils.utils.type.Pair;
+import java.lang.ref.WeakReference;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -25,8 +26,12 @@ import java.util.Optional;
 import java.util.PriorityQueue;
 import java.util.Queue;
 import java.util.Set;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
 import lombok.Generated;
+import net.minecraft.ChatFormatting;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientPacketListener;
 import org.pots.potsmod.eventbus.REventBus;
 import org.pots.potsmod.eventbus.Subscribe;
 import org.pots.potsmod.features.TerritoryApiFeature;
@@ -107,7 +112,7 @@ public final class TerritoryUtils {
       return HQ_DISTANCE_CACHE.get(territoryName);
    }
 
-   public static int getQueueTime(String territoryName) {
+   public static String getQueueEstimateLabel(String territoryName) {
       return QUEUE_TIME_CACHE.get(territoryName);
    }
 
@@ -309,13 +314,24 @@ public final class TerritoryUtils {
       double damageMultiplier = upgradeMultiplier(upgrades, TerritoryUpgrade.DAMAGE);
       double minDamage = 1000.0 * damageMultiplier * multiplier;
       double maxDamage = 1500.0 * damageMultiplier * multiplier;
-      double attackSpeed = 0.5 * upgradeMultiplier(upgrades, TerritoryUpgrade.ATTACK);
+      double attackSpeed = attackRate(upgrades);
       double health = 300000.0 * upgradeMultiplier(upgrades, TerritoryUpgrade.HEALTH) * multiplier;
       double defence = 0.1 * upgradeMultiplier(upgrades, TerritoryUpgrade.DEFENCE);
-      double averageDamage = (minDamage + 2.0 * maxDamage) / 2.0;
-      double averageDps = averageDamage * attackSpeed;
       double ehp = defence >= 1.0 ? Double.POSITIVE_INFINITY : health / (1.0 - defence);
-      return new TerritoryCombatStats(minDamage, maxDamage, attackSpeed, health, defence, averageDps, ehp);
+      return new TerritoryCombatStats(minDamage, maxDamage, attackSpeed, health, defence, ehp);
+   }
+
+   private static double attackRate(Map<TerritoryUpgrade, Integer> upgrades) {
+      Level[] levels = TerritoryUpgrade.ATTACK.getLevels();
+      int level = upgrades == null ? 0 : upgrades.getOrDefault(TerritoryUpgrade.ATTACK, 0);
+      int clamped = Math.clamp((long)level, 0, levels.length - 1);
+      // Sequoia Map's tower calculator has two rates that differ from the nominal menu percentages.
+      // https://github.com/OneNoted/sequoia-map/blob/9b221b6071c0ecdc4c5548159c4af935913bb613/shared/src/tower.rs#L19-L21
+      return switch (clamped) {
+         case 4 -> 1.61;
+         case 10 -> 4.35;
+         default -> 0.5 * (1.0 + levels[clamped].bonus() / 100.0);
+      };
    }
 
    private static double upgradeMultiplier(Map<TerritoryUpgrade, Integer> upgrades, TerritoryUpgrade upgrade) {
@@ -662,72 +678,163 @@ public final class TerritoryUtils {
    }
 
    private static class QueueTimeCache {
-      private final Map<String, Integer> cache = new HashMap<>();
+      private static final long REFRESH_NS = TimeUnit.SECONDS.toNanos(5L);
+      private Snapshot snapshot;
 
       public QueueTimeCache() {
          REventBus.subscribe(this);
       }
 
       @Subscribe
-      public void onGuildMapUpdate(GuildMapUpdateEvent event) {
-         this.cache.clear();
+      public synchronized void onGuildMapUpdate(GuildMapUpdateEvent event) {
+         this.snapshot = null;
       }
 
-      public int get(String territoryName) {
-         Integer time = this.cache.get(territoryName);
-         if (time != null) {
-            return time;
-         } else {
-            this.computeQueueTimes();
-            return this.cache.getOrDefault(territoryName, 2);
-         }
-      }
-
-      private void computeQueueTimes() {
+      public synchronized String get(String territoryName) {
          try {
-            String guild = Models.Guild.getGuildName();
-            if (guild == null || guild.isEmpty()) {
-               return;
+            ClientPacketListener connection = Minecraft.getInstance().getConnection();
+            String guild = connection == null ? "" : guildName();
+            if (guild.isEmpty()) {
+               this.snapshot = null;
+               return AttackQueueEstimate.label(territoryName, false, "", false, Map.of());
             }
-
-            Optional<String> HQName = TerritoryUtils.getHQ(guild);
-            if (HQName.isEmpty()) {
-               return;
+            long now = System.nanoTime();
+            if (this.snapshot == null || this.snapshot.connection.get() != connection || !guild.equals(this.snapshot.guild)
+                  || now - this.snapshot.checkedAt >= REFRESH_NS) {
+               this.snapshot = compute(connection, guild, now);
             }
-
-            TerritoryInfo startTerr = TerritoryUtils.territoryInfo(HQName.get());
-            if (startTerr == null) {
-               return;
-            }
-
-            this.cache.put(HQName.get(), 1);
-            ArrayDeque<Pair<TerritoryInfo, Integer>> queue = new ArrayDeque<>();
-            Set<String> checked = new HashSet<>();
-            queue.add(new Pair(startTerr, 1));
-            checked.add(HQName.get());
-
-            while (!queue.isEmpty()) {
-               Pair<TerritoryInfo, Integer> next = queue.poll();
-               if (next != null && next.a() != null) {
-                  TerritoryInfo terr = (TerritoryInfo)next.a();
-                  int time = (Integer)next.b();
-                  List<String> conns = TerritoryUtils.routes(terr.getName(), terr);
-                  if (conns != null) {
-                     for (String connName : conns) {
-                        if (connName != null && !checked.contains(connName)) {
-                           checked.add(connName);
-                           TerritoryInfo conn = TerritoryUtils.territoryInfo(connName);
-                           if (conn != null) {
-                              this.cache.put(connName, time + 1);
-                              queue.add(new Pair(conn, time + 1));
-                           }
-                        }
-                     }
-                  }
-               }
-            }
-         } catch (Throwable var13) {
+            return AttackQueueEstimate.label(territoryName, true, this.snapshot.hq,
+               this.snapshot.ownTerritories.contains(AttackQueueEstimate.key(territoryName)), this.snapshot.minutes,
+               this.snapshot.missingHq);
+         } catch (RuntimeException | LinkageError error) {
+            return "Unknown";
          }
+      }
+
+      private static String guildName() {
+         String raw = Models.Guild.getGuildName();
+         if (raw == null) return "";
+         String clean = ChatFormatting.stripFormatting(raw).strip();
+         if (clean.startsWith("[") && clean.endsWith("]") && clean.length() > 2) {
+            clean = clean.substring(1, clean.length() - 1).strip();
+         }
+         return clean;
+      }
+
+      private static Snapshot compute(ClientPacketListener connection, String guild, long now) {
+         TerritoryApiFeature feed = FeatureManager.getTerritoryApiFeature();
+         Map<String, TerritoryInfo> official = new HashMap<>();
+         if (feed != null) feed.freshRows().forEach(info -> index(official, info));
+
+         Map<String, TerritoryBase> bundled = new HashMap<>();
+         Map<String, TerritoryInfo> mapApi = new HashMap<>();
+         Map<String, TerritoryInfo> visible = new HashMap<>();
+         Map<String, TerritoryInfo> advancements = new HashMap<>();
+         Set<String> names = new HashSet<>();
+         TerritoryBaseManager.getTerritories().forEach((name, base) -> {
+            names.add(name);
+            bundled.put(AttackQueueEstimate.key(name), base);
+         });
+         for (TerritoryPoi poi : Models.Territory.getTerritoryPois()) {
+            if (poi == null) continue;
+            names.add(poi.getName());
+            index(visible, poi.getTerritoryInfo());
+         }
+         if ((Object) Models.Territory instanceof TerritoryModelAccessor accessor) {
+            // Wynntils' public POI list can be API-backed even when a server advancement
+            // has the actual freshly configured HQ. Read the separate native POI source.
+            Map<String, TerritoryPoi> raw = accessor.getTerritoryPoiMap();
+            if (raw != null) raw.forEach((name, poi) -> {
+               names.add(name);
+               if (poi != null) index(advancements, poi.getTerritoryInfo());
+            });
+         }
+         for (String name : names) {
+            if (name != null && !name.isBlank()) index(mapApi, Models.Territory.getApiTerritoryInfo(name));
+         }
+
+         String canonical = Models.Guild.getGuildNameFromString(guild);
+         String prefix = Models.Guild.getGuildProfile(canonical)
+            .map(profile -> AttackQueueEstimate.key(profile.prefix())).orElse("");
+         Set<String> guildIdentities = new HashSet<>();
+         guildIdentities.add(AttackQueueEstimate.key(guild));
+         String canonicalKey = AttackQueueEstimate.key(canonical);
+         if (!canonicalKey.isEmpty()) guildIdentities.add(canonicalKey);
+         if (!prefix.isEmpty()) guildIdentities.add(prefix);
+
+         Map<String, TerritoryInfo> current = new HashMap<>(visible);
+         mapApi.forEach((key, row) -> current.merge(key, row, QueueTimeCache::newerOwner));
+         advancements.forEach((key, row) -> current.merge(key, row, QueueTimeCache::newerOwner));
+         official.forEach((key, row) -> current.merge(key, row, QueueTimeCache::newerOwner));
+
+         Map<String, String> owners = new HashMap<>();
+         current.forEach((name, info) -> owners.put(name, owner(info, guildIdentities)));
+         Set<String> ownTerritories = new HashSet<>();
+         owners.forEach((name, identity) -> {
+            if (guildIdentities.contains(identity)) ownTerritories.add(name);
+         });
+         List<String> declared = feed == null ? List.of() : official.values().stream()
+            .filter(info -> guildIdentities.contains(owner(info, guildIdentities)))
+            .map(info -> feed.declaredHeadquarters(info.getName()))
+            .filter(Objects::nonNull).distinct().limit(2).toList();
+         // The same official row also has a top-level HQ flag. If the nested guild declaration
+         // and flags are absent/inconsistent, try the Wynntils API and in-game advancement snapshot
+         // independently. A candidate contradicted by newer ownership cannot win.
+         String hq = AttackQueueEstimate.headquarters(
+            List.of(declared, flagged(official, guildIdentities), flagged(advancements, guildIdentities),
+               flagged(mapApi, guildIdentities), flagged(visible, guildIdentities)),
+            owners, guildIdentities);
+
+         Map<String, Integer> minutes = AttackQueueEstimate.byDestination(hq, name -> {
+            TerritoryInfo info = official.get(name);
+            if (info == null) info = mapApi.get(name);
+            // A present API row's empty link list is not permission to invent stale links.
+            if (info != null && info.getTradingRoutes() != null) return info.getTradingRoutes();
+            info = visible.get(name);
+            if (info != null && info.getTradingRoutes() != null && !info.getTradingRoutes().isEmpty()) return info.getTradingRoutes();
+            TerritoryBase base = bundled.get(name);
+            return base == null ? List.of() : base.connections();
+         });
+         // Fully parsed is not necessarily complete if a configured proxy returns a partial
+         // map. Require broad coverage of the available bundled and native world topology
+         // before inferring the absence of holdings from a lack of owner matches.
+         long knownNames = names.stream().map(AttackQueueEstimate::key).filter(name -> !name.isEmpty()).distinct().count();
+         boolean complete = feed != null && feed.hasCompleteRows() && official.size() >= 100
+            && official.size() >= knownNames * 0.9;
+         var missingHq = AttackQueueEstimate.missingHq(!current.isEmpty(), complete, !ownTerritories.isEmpty());
+         return new Snapshot(new WeakReference<>(connection), guild, now, hq, Set.copyOf(ownTerritories), minutes, missingHq);
+      }
+
+      private static String owner(TerritoryInfo info, Set<String> guildIdentities) {
+         if (info.getGuildInfo() == null) return "";
+         String name = AttackQueueEstimate.key(info.getGuild());
+         if (guildIdentities.contains(name)) return name;
+         String prefix = AttackQueueEstimate.key(info.getGuildPrefix());
+         return guildIdentities.contains(prefix) ? prefix : name;
+      }
+
+      private static List<String> flagged(Map<String, TerritoryInfo> rows, Set<String> guildIdentities) {
+         return rows.entrySet().stream()
+            .filter(entry -> entry.getValue().isHeadquarters() && guildIdentities.contains(owner(entry.getValue(), guildIdentities)))
+            .map(Map.Entry::getKey).toList();
+      }
+
+      private static TerritoryInfo newerOwner(TerritoryInfo previous, TerritoryInfo preferred) {
+         if (preferred.getGuildInfo() == null) return previous;
+         if (previous.getGuildInfo() == null) return preferred;
+         if (previous.getAcquired() != null
+               && (preferred.getAcquired() == null || previous.getAcquired().isAfter(preferred.getAcquired()))) return previous;
+         return preferred;
+      }
+
+      private static void index(Map<String, TerritoryInfo> rows, TerritoryInfo info) {
+         if (info != null && !AttackQueueEstimate.key(info.getName()).isEmpty()) {
+            rows.put(AttackQueueEstimate.key(info.getName()), info);
+         }
+      }
+
+      private record Snapshot(WeakReference<ClientPacketListener> connection, String guild, long checkedAt, String hq,
+                              Set<String> ownTerritories, Map<String, Integer> minutes, AttackQueueEstimate.MissingHq missingHq) {
       }
    }
 }

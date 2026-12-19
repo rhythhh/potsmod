@@ -1,7 +1,6 @@
 package org.pots.potsmod.features.economysandbox;
 
 import java.util.Collections;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
@@ -53,33 +52,15 @@ final class ImportPages<T> {
       }
    }
 
-   boolean mustRewind(boolean previous) {
-      return !this.atFirst && previous;
-   }
-
-   boolean matchesWith(Set<String> page, Set<String> published) {
-      if (published.isEmpty()) {
-         return false;
-      } else {
-         HashSet<String> union = new HashSet<>(this.roster.keySet());
-         union.addAll(page);
-         return union.equals(published);
-      }
-   }
-
    ImportPages.Move consider(Map<String, T> page, boolean previous, boolean next, boolean authoritative, int expected) {
-      if (this.complete || page.isEmpty() || page.size() > 35 || this.moves > 36) {
+      if (!authoritative || this.complete || page.isEmpty() || page.size() > 35 || this.moves > 36) {
          return ImportPages.Move.WAIT;
       } else if (!Collections.disjoint(page.keySet(), this.departed)) {
          return ImportPages.Move.WAIT;
       } else if (!this.atFirst && previous) {
-         if (!authoritative) {
-            return ImportPages.Move.WAIT;
-         } else {
-            this.departed = Set.copyOf(page.keySet());
-            this.moves++;
-            return ImportPages.Move.PREVIOUS_PAGE;
-         }
+         this.departed = Set.copyOf(page.keySet());
+         this.moves++;
+         return ImportPages.Move.PREVIOUS_PAGE;
       } else if (this.atFirst && !previous) {
          return ImportPages.Move.WAIT;
       } else if (!Collections.disjoint(page.keySet(), this.roster.keySet())) {
@@ -89,20 +70,15 @@ final class ImportPages<T> {
       } else {
          int n = this.roster.size() + page.size();
          if (expected < 0 || n <= expected && (!next || n < expected) && (next || n == expected)) {
-            if (expected < 0 && !authoritative) {
-               return ImportPages.Move.WAIT;
-            } else {
-               this.atFirst = true;
-               this.roster.putAll(page);
-               if (next) {
-                  this.departed = Set.copyOf(page.keySet());
-                  this.moves++;
-                  return ImportPages.Move.NEXT_PAGE;
-               } else {
-                  this.complete = true;
-                  return ImportPages.Move.FINISH;
-               }
+            this.atFirst = true;
+            this.roster.putAll(page);
+            if (next) {
+               this.departed = Set.copyOf(page.keySet());
+               this.moves++;
+               return ImportPages.Move.NEXT_PAGE;
             }
+            this.complete = true;
+            return ImportPages.Move.FINISH;
          } else {
             return ImportPages.Move.WAIT;
          }

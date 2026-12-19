@@ -1467,7 +1467,7 @@ public class EconomySandboxScreen extends AbstractMapScreen {
       int y = (this.height - h) / 2;
       Render2D.surface(g, new UiRect(x, y, w, h), -16777216, -13948113);
       g.drawString(this.font, "Share String Import / Export", x + 12, y + 10, -1, false);
-      g.drawString(this.font, "Base64 economy sandbox string", x + 12, y + 22, -5592406, false);
+      g.drawString(this.font, "Copy a local code or import an existing one.", x + 12, y + 22, -5592406, false);
       int inputX = x + 12;
       int inputY = y + 38;
       int inputW = w - 24;
@@ -1743,7 +1743,7 @@ public class EconomySandboxScreen extends AbstractMapScreen {
                String str = this.shareStringBox.getValue();
                if (!str.isEmpty()) {
                   Minecraft.getInstance().keyboardHandler.setClipboard(str);
-                  this.shareStringFeedback = "Copied to clipboard!";
+                  this.shareStringFeedback = "Local code copied to clipboard!";
                   this.shareStringSuccess = true;
                }
             } else if (this.isInside(mx, my, xx + 120, btnYShare, 95, 18)) {
@@ -1954,7 +1954,7 @@ public class EconomySandboxScreen extends AbstractMapScreen {
                if (Minecraft.getInstance().player != null) {
                   Minecraft.getInstance()
                      .player
-                     .displayClientMessage(Component.literal("§a[RMod] Copied share code for '" + slot.name + "' to clipboard!"), false);
+                     .displayClientMessage(Component.literal("§a[RMod] Copied local share code for '" + slot.name + "' to clipboard!"), false);
                }
 
                return;
@@ -2023,7 +2023,7 @@ public class EconomySandboxScreen extends AbstractMapScreen {
             if (Minecraft.getInstance().player != null) {
                Minecraft.getInstance()
                   .player
-                  .displayClientMessage(Component.literal("§a[RMod] Copied share code for '" + slotx.name + "' to clipboard!"), false);
+                  .displayClientMessage(Component.literal("§a[RMod] Copied local share code for '" + slotx.name + "' to clipboard!"), false);
             }
 
             return;
@@ -2065,7 +2065,7 @@ public class EconomySandboxScreen extends AbstractMapScreen {
          String code = EconomySandboxStorage.exportToShareString(st);
          this.shareStringBox.setValue(code);
          Minecraft.getInstance().keyboardHandler.setClipboard(code);
-         this.shareStringFeedback = "Copied to clipboard!";
+         this.shareStringFeedback = "Local code copied to clipboard!";
          this.shareStringSuccess = true;
          this.modal = EconomySandboxScreen.ModalMode.SHARE_STRING;
       } else if (this.isInside(mx, my, x + 154, btnY2, 44, 15)) {

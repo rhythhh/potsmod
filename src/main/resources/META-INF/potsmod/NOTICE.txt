@@ -1,0 +1,16 @@
+Potsmod (PotatoSigmas)
+Project maintainer and author of original Potsmod contributions: rhythhh
+Project: https://github.com/rhythhh/potsmod
+Potsmod license: GNU Lesser General Public License, version 3 only.
+
+This attribution applies to original Potsmod contributions. It does not claim
+ownership of upstream code, dependencies or artwork, or restrict the rights
+granted by the applicable licenses.
+
+Based on Nia Mod by Nerfuria: https://github.com/Nerfuria/NiaMod
+War consumable textures: Avo Mod Team (https://modrinth.com/mod/avomod)
+Wynntils is a separate mod: https://modrinth.com/mod/wynntils
+
+Tower DPS convention and two attack-rate reference values checked against
+Sequoia Map (OneNoted and contributors, MIT):
+https://github.com/OneNoted/sequoia-map/blob/main/shared/src/tower.rs

@@ -155,15 +155,24 @@ public final class DefenseEstimateUtils {
       return best >= 0 && steps[best] >= 3 ? best * 4 : -1;
    }
 
+   public static boolean hasDefenseTier(TerritoryInfo info) {
+      return info != null && info.getDefences() != null
+         && info.getDefences().getLevel() >= 1 && info.getDefences().getLevel() <= 5;
+   }
+
    public static DefenseEstimate estimate(String territoryName, TerritoryInfo info) {
       if (info == null || territoryName == null || territoryName.isBlank()) {
          return DefenseEstimate.EMPTY;
       } else if (info.isHeadquarters() && info.getGuildInfo() != null) {
          return new DefenseEstimate(DefenseEstimate.HQ_LEVELS, estimateStats(DefenseEstimate.HQ_LEVELS, info));
       } else {
+         if (!hasDefenseTier(info) || info.getGuildInfo() == null) {
+            return DefenseEstimate.EMPTY;
+         }
+
          GuildResourceValues tier = info.getDefences();
          CappedValue emeralds = info.getStorage(GuildResource.EMERALD);
-         if (tier != null && tier != GuildResourceValues.NONE && emeralds != null && info.getGuildInfo() != null) {
+         if (emeralds != null && emeralds.max() > 0 && emeralds.current() >= 0 && emeralds.current() <= emeralds.max()) {
             Instant acquired = info.getAcquired();
             if (acquired == null) {
                TerritoryInfo profile = Models.Territory.getApiTerritoryInfo(territoryName);
@@ -173,7 +182,9 @@ public final class DefenseEstimateUtils {
             }
 
             long now = System.currentTimeMillis();
-            boolean recentlyCaptured = acquired != null && acquired.toEpochMilli() > now - 60000L;
+            // Resource fields refresh only once a minute, independently of the tier/ownership payload.
+            // Avoid fitting pre-capture balances during that window or a second asynchronous transition.
+            boolean recentlyCaptured = acquired != null && acquired.toEpochMilli() > now - 120000L;
             {
                int phase = TerritoryUtils.getMapTick();
                boolean coarse = phase < 0 || phase >= 60;
@@ -189,14 +200,15 @@ public final class DefenseEstimateUtils {
                ArrayList<ReserveEstimator.Sample> samples = new ArrayList<>(4);
                boolean unknownProduction = false;
                boolean missingMaterial = false;
+               boolean noMaterialSignal = false;
                boolean simpleEmeraldClock = !recentlyCaptured && !info.isHeadquarters() && TerritoryUtils.getResStorageLevel(info) == 0;
                List<ResourceProductionUpgrade> producers = null;
 
                for (GuildResource resource : MATERIALS) {
                   CappedValue stored = info.getStorage(resource);
-                  if (stored != null && stored.max() > 0 && stored.current() >= 0 && stored.current() <= stored.max()) {
+                  int generation = info.getGeneration(resource);
+                  if (stored != null && stored.max() > 0 && stored.current() >= 0 && stored.current() <= stored.max() && generation >= 0) {
                      int period = 4;
-                     int generation = info.getGeneration(resource);
                      if (generation > 0) {
                         List<ResourceProductionUpgrade> variants = RESOURCE_MODIFIER_MAPPING.get(modifier(territoryName, info, resource, treasury));
                         if (variants == null) {
@@ -219,11 +231,13 @@ public final class DefenseEstimateUtils {
                      }
 
                      ReserveEstimator.Sample sample = new ReserveEstimator.Sample(stored.current(), stored.max(), generation, period, Math.max(0, phase));
+                     noMaterialSignal |= !sample.hasStockSignal();
                      if (!sample.valid()) {
-                        return DefenseEstimate.EMPTY;
+                        missingMaterial = true;
+                        samples.add(new ReserveEstimator.Sample(-1, 0, 0, 4, 0));
+                     } else {
+                        samples.add(sample);
                      }
-
-                     samples.add(sample);
                   } else {
                      missingMaterial = true;
                      samples.add(new ReserveEstimator.Sample(-1, 0, 0, 4, 0));
@@ -256,7 +270,10 @@ public final class DefenseEstimateUtils {
                         (int)TerritoryUpgrade.EMERALD_RATE.getLevels()[option.emeraldRate()].bonus()
                      )
                      : null;
-                  SnapshotDefenseFit.Timed timed = !missingMaterial && simpleEmeraldClock
+                  // At capacity or with an unfunded, non-producing stockpile, a single
+                  // reserve value doesn't distinguish real levels. Let the bounds model
+                  // use any remaining informative rows, or fall back to the public tier.
+                  SnapshotDefenseFit.Timed timed = !missingMaterial && !noMaterialSignal && simpleEmeraldClock
                      ? SnapshotDefenseFit.choose(
                         samples,
                         previous == null ? null : previous.samples,
@@ -269,7 +286,8 @@ public final class DefenseEstimateUtils {
                         pulse
                      )
                      : null;
-                  if (timed != null && (selected == null || timed.prediction().error() < selected.prediction().error())) {
+                  if (timed != null && SnapshotDefenseFit.matchesTier(timed.prediction(), tier.getLevel())
+                     && (selected == null || timed.prediction().error() < selected.prediction().error())) {
                      selected = timed;
                   }
                }
@@ -306,6 +324,9 @@ public final class DefenseEstimateUtils {
                      evidence, info, acquired, now, storage, storageLevel
                   );
                   List<String> stats = new ArrayList<>(estimateStats(singleLevels, info));
+                  if (evidence == null) {
+                     stats.add(ChatFormatting.GRAY + "Estimated from tier");
+                  }
                   boolean exact = evidence != null
                      && evidence.levels().stream().allMatch(b -> b != null && b.known() && b.min() == b.max());
                   if (!exact) {
@@ -320,6 +341,7 @@ public final class DefenseEstimateUtils {
                      null, info, acquired, now, TerritoryUtils.getResStorageLevel(info), storageLevel
                   );
                   List<String> stats = new ArrayList<>(estimateStats(fallbackLevels, info));
+                  stats.add(ChatFormatting.GRAY + "Estimated from tier");
                   stats.add(ChatFormatting.GRAY + "Low confidence");
                   return new DefenseEstimate(Map.copyOf(fallbackLevels), List.copyOf(stats));
                } else {
@@ -353,6 +375,7 @@ public final class DefenseEstimateUtils {
                   null, info, info.getAcquired(), System.currentTimeMillis(), TerritoryUtils.getResStorageLevel(info), TerritoryUtils.getEmeraldStorageLevel(info)
                );
                List<String> stats = new ArrayList<>(estimateStats(fallback, info));
+               stats.add(ChatFormatting.GRAY + "Estimated from tier");
                stats.add(ChatFormatting.GRAY + "Low confidence");
                return new DefenseEstimate(Map.copyOf(fallback), List.copyOf(stats));
             }
@@ -391,20 +414,22 @@ public final class DefenseEstimateUtils {
          }
       }
 
-      int tierLevel = info != null && info.getDefences() != null && info.getDefences() != GuildResourceValues.NONE
-         ? info.getDefences().getLevel()
-         : 1;
-      long heldSec = acquired != null ? Math.max(0L, (nowMs - acquired.toEpochMilli()) / 1000L) : 600L;
+      if (!hasDefenseTier(info)) {
+         return new EnumMap<>(TerritoryUpgrade.class);
+      }
+      int tierLevel = info.getDefences().getLevel();
       org.pots.potsmod.models.defense.TowerLinks links = info == null ? null : TerritoryUtils.towerLinks(info);
       int directLinks = links == null ? 0 : links.direct();
       GuildResourceValues treasury = info == null ? null : info.getTreasury();
 
       // Target core sum across the 4 primary upgrades based on reported defense tier:
-      // Very Low (0..5) -> 2 (0 if newly captured <2m), Low (6..18) -> 12,
+      // Very Low (0..5) -> 4 (balanced prior with positive estimates, not measured),
+      // Low (6..18) -> 12,
       // Medium (19..30) -> 22, High (31..48) -> 30 (with Aura/Volley/Multi making up the rest),
       // Very High (49+) -> 38.
       int targetSum = switch (tierLevel) {
-         case 1 -> heldSec < 120L ? 0 : 2;
+         // Time since capture constrains reserve freshness, not the upgrades themselves.
+         case 1 -> 4;
          case 2 -> 12;
          case 3 -> 22;
          case 4 -> 30;
@@ -567,7 +592,8 @@ public final class DefenseEstimateUtils {
          lines.add(ChatFormatting.GOLD + "Predicted Defences");
 
          for (TerritoryUpgrade upgrade : DEFENSE_ESTIMATE_ORDER) {
-            lines.add(ChatFormatting.GRAY + upgrade.getName() + ": " + ChatFormatting.WHITE + defenses.getOrDefault(upgrade, 0));
+            Integer level = defenses.get(upgrade);
+            lines.add(ChatFormatting.GRAY + upgrade.getName() + ": " + ChatFormatting.WHITE + (level == null ? "—" : level));
          }
 
          for (TerritoryUpgrade upgrade : BONUS_ESTIMATE_ORDER) {
@@ -582,10 +608,9 @@ public final class DefenseEstimateUtils {
          lines.addAll(estimate.stats());
       }
 
-      int queueTime = TerritoryUtils.getQueueTime(territoryName);
       lines.add("");
-      lines.add(ChatFormatting.GOLD + "Queue Time (Fastest)");
-      lines.add(ChatFormatting.GRAY + Integer.toString(queueTime) + " min");
+      lines.add(ChatFormatting.GOLD + "Fastest Queue (est.)");
+      lines.add(ChatFormatting.GRAY + TerritoryUtils.getQueueEstimateLabel(territoryName));
       return lines;
    }
 

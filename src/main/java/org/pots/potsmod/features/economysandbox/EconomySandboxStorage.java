@@ -14,7 +14,6 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
-import java.net.http.HttpRequest.BodyPublishers;
 import java.net.http.HttpResponse.BodyHandlers;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
@@ -276,46 +275,32 @@ public final class EconomySandboxStorage {
    }
 
    public static String exportToShareString(EconomySandboxState state) {
-      JsonObject json = serializeState(state, "Share");
-      String jsonStr = GSON.toJson(json);
-
-      try {
-         HttpClient client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3L)).build();
-         HttpRequest req = HttpRequest.newBuilder()
-            .uri(URI.create("https://api.pastes.dev/post"))
-            .timeout(Duration.ofSeconds(4L))
-            .header("Content-Type", "text/json")
-            .header("User-Agent", "RMod-Minecraft")
-            .POST(BodyPublishers.ofString(jsonStr))
-            .build();
-         HttpResponse<String> res = client.send(req, BodyHandlers.ofString());
-         if (res.statusCode() == 201 || res.statusCode() == 200) {
-            JsonObject respObj = JsonParser.parseString(res.body()).getAsJsonObject();
-            if (respObj.has("key")) {
-               return "rmod:" + respObj.get("key").getAsString();
-            }
-         }
-      } catch (Exception var7) {
-         PotsmodClient.LOGGER.warn("Cloud share upload failed, falling back to local string", var7);
-      }
-
+      // Copying a share code must not send the setup to a third party.
       return exportLocalShareString(state);
    }
 
    public static String exportLocalShareString(EconomySandboxState state) {
       try {
          ByteArrayOutputStream rawBaos = new ByteArrayOutputStream();
-         rawBaos.write(-20);
-         rawBaos.write(2);
+         rawBaos.write(MAGIC_BINARY);
+         rawBaos.write(BINARY_VERSION);
          rawBaos.write(state.getDefaultTreasury().ordinal());
 
          for (GuildResource res : GuildResource.values()) {
             int trib = state.getTributes().getOrDefault(res, 0);
+            // V2 stores unsigned 16-bit values. The existing JSON format can
+            // represent the full signed range and is readable by older clients.
+            if (trib < 0 || trib > 0xFFFF) {
+               return exportJsonShareString(state);
+            }
             rawBaos.write(trib >> 8 & 0xFF);
             rawBaos.write(trib & 0xFF);
          }
 
          Collection<EconomyTerritoryState> terrs = state.getAddedTerritories().values();
+         if (terrs.size() > 0xFFFF) {
+            return exportJsonShareString(state);
+         }
          rawBaos.write(terrs.size() >> 8 & 0xFF);
          rawBaos.write(terrs.size() & 0xFF);
 
@@ -352,17 +337,32 @@ public final class EconomySandboxStorage {
             }
          }
 
-         byte[] uncompressed = rawBaos.toByteArray();
-         ByteArrayOutputStream compBaos = new ByteArrayOutputStream();
-
-         try (DeflaterOutputStream dos = new DeflaterOutputStream(compBaos, new Deflater(9))) {
-            dos.write(uncompressed);
-         }
-
-         return "rmod:" + Base64.getUrlEncoder().withoutPadding().encodeToString(compBaos.toByteArray());
-      } catch (Exception var15) {
-         return "rmod:" + Base64.getUrlEncoder().withoutPadding().encodeToString(GSON.toJson(serializeState(state, "Share")).getBytes(StandardCharsets.UTF_8));
+         return encodeCompressedShare(rawBaos.toByteArray());
+      } catch (IOException | IllegalArgumentException ignored) {
+         return exportJsonShareString(state);
       }
+   }
+
+   private static String exportJsonShareString(EconomySandboxState state) {
+      byte[] json = GSON.toJson(serializeState(state, "Share")).getBytes(StandardCharsets.UTF_8);
+      try {
+         return encodeCompressedShare(json);
+      } catch (IOException ignored) {
+         return "rmod:" + Base64.getUrlEncoder().withoutPadding().encodeToString(json);
+      }
+   }
+
+   private static String encodeCompressedShare(byte[] data) throws IOException {
+      ByteArrayOutputStream compressed = new ByteArrayOutputStream();
+      Deflater deflater = new Deflater(9);
+      try {
+         try (DeflaterOutputStream stream = new DeflaterOutputStream(compressed, deflater)) {
+            stream.write(data);
+         }
+      } finally {
+         deflater.end();
+      }
+      return "rmod:" + Base64.getUrlEncoder().withoutPadding().encodeToString(compressed.toByteArray());
    }
 
    public static EconomySandboxState importFromShareString(String shareString) {

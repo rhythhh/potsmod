@@ -8,7 +8,6 @@ import com.wynntils.models.territories.type.GuildResourceValues;
 import com.wynntils.models.territories.type.TerritoryUpgrade;
 import com.wynntils.screens.maps.AbstractMapScreen;
 import com.wynntils.screens.maps.widgets.MapButton;
-import com.wynntils.services.map.pois.TerritoryPoi;
 import com.wynntils.utils.colors.CommonColors;
 import com.wynntils.utils.colors.CustomColor;
 import com.wynntils.utils.mc.KeyboardUtils;
@@ -21,16 +20,15 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
-import java.util.Map.Entry;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
@@ -39,7 +37,7 @@ import net.minecraft.resources.Identifier;
 import org.pots.potsmod.PotsmodClient;
 import org.pots.potsmod.config.PotsmodConfig;
 import org.pots.potsmod.config.PotsmodConfigData;
-import org.pots.potsmod.features.DefenseColorOverlayFeature;
+import org.pots.potsmod.config.choices.MapHighlightMode;
 import org.pots.potsmod.features.DefenseEstimatesFeature;
 import org.pots.potsmod.managers.FeatureManager;
 import org.pots.potsmod.managers.TerritoryBaseManager;
@@ -51,9 +49,19 @@ import org.pots.potsmod.util.TerritoryUtils;
 
 public class RevampedTerritoryMapScreen extends AbstractMapScreen {
    private String hoveredTile;
-   private final Map<String, MapOwnership.Owner> frameOwners = new HashMap<>();
+   private final RevampedMapScene scene = new RevampedMapScene();
+   private long sceneGeneration;
+   private final Map<String, List<Identifier>> resourceIconsByTile = new HashMap<>();
+   private final Map<String, HeldLabel> heldLabelByTile = new HashMap<>();
+   private final Map<String, String> abbreviationsByTile = new HashMap<>();
    private String selectedTerritory;
-   private DefenseColorOverlayFeature.ConnectionMode connectionMode = DefenseColorOverlayFeature.ConnectionMode.OFF;
+   private MapHighlightMode connectionMode = MapHighlightMode.TERRITORY_ONLY;
+   private Button highlightsButton;
+   private String highlightCacheTerritory;
+   private MapHighlightMode highlightCacheMode;
+   private long highlightCacheSceneGeneration = -1;
+   private Set<String> highlightedConnections = Set.of();
+   private Set<String> highlightedExternals = Set.of();
    private String pendingSelection;
    private double pressX;
    private double pressY;
@@ -80,7 +88,7 @@ public class RevampedTerritoryMapScreen extends AbstractMapScreen {
 
    private boolean linksEnabled() {
       PotsmodConfigData config = PotsmodConfig.getData();
-      return config.isDefenseColorOverlayFeatureEnabled() && config.isMapLinkHighlights();
+      return config.isMapLinkHighlights();
    }
 
    private int getColorMode() {
@@ -88,6 +96,7 @@ public class RevampedTerritoryMapScreen extends AbstractMapScreen {
    }
 
    public RevampedTerritoryMapScreen() {
+      this.connectionMode = PotsmodConfig.getData().getRevampedMapClickHighlight();
       this.firstInit = true;
       this.shouldCenterMap = Float.isNaN(lastMapCenterX);
    }
@@ -106,6 +115,12 @@ public class RevampedTerritoryMapScreen extends AbstractMapScreen {
          this.centerMapOnWorld();
       }
 
+      this.highlightsButton = this.addRenderableWidget(Button.builder(Component.empty(), button -> {
+         this.connectionMode = this.connectionMode.next();
+         this.updateButtonTooltips();
+      }).bounds((int)(this.renderX + this.renderedBorderXOffset) + 5,
+         (int)(this.renderY + this.renderedBorderYOffset) + 5, 116, 18).build());
+      this.updateButtonTooltips();
       this.resourceColorButton = new MapButton(
          Texture.ADD_ICON,
          button -> this.showResourceColors = !this.showResourceColors,
@@ -214,6 +229,20 @@ public class RevampedTerritoryMapScreen extends AbstractMapScreen {
    }
 
    private void updateButtonTooltips() {
+      if (this.highlightsButton != null) {
+         String mode = switch (this.connectionMode) {
+            case TERRITORY_ONLY -> "Territory";
+            case CONNECTIONS -> "Connections";
+            case EXTERNALS -> "Externals";
+            case BOTH -> "Both";
+         };
+         this.highlightsButton.active = this.linksEnabled();
+         this.highlightsButton.setMessage(Component.literal("Highlights: " + mode));
+         this.highlightsButton.setTooltip(Tooltip.create(Component.literal(this.linksEnabled()
+            ? "Cycle territory only, direct connections, externals, or both."
+            : "Enable connection highlights in PotsGUI to use this button.")));
+      }
+
       if (this.defenseColorModeButton != null) {
          this.defenseColorModeButton.setTooltip(this.getDefenseColorModeTooltip());
       }
@@ -275,24 +304,25 @@ public class RevampedTerritoryMapScreen extends AbstractMapScreen {
       RenderUtils.enableScissor(
          g, (int)(this.renderX + this.renderedBorderXOffset), (int)(this.renderY + this.renderedBorderYOffset), (int)this.mapWidth, (int)this.mapHeight
       );
-      this.frameOwners.clear();
-      Collection<TerritoryPoi> framePois = Models.Territory.getTerritoryPois();
-      if (framePois != null) {
-         for (TerritoryPoi poi : framePois) {
-            String n = poi.getName();
-            this.frameOwners.put(n, MapOwnership.resolve(n, poi.getTerritoryInfo(), Models.Territory.getApiTerritoryInfo(n)));
-         }
+      if (this.scene.refresh(Models.Territory.getTerritoryPois(),
+         ((TerritoryModelAccessor)(Object)Models.Territory).getTerritoryPoiMap(),
+         FeatureManager.getTerritoryApiFeature(), System.nanoTime())) {
+         this.sceneGeneration++;
+         this.resourceIconsByTile.clear();
+         this.heldLabelByTile.keySet().retainAll(this.scene.byName.keySet());
+         this.abbreviationsByTile.keySet().retainAll(this.scene.byName.keySet());
       }
 
       this.renderConnections(g);
       this.renderHqOutboundTriangles(g);
-      String hoveredTerr = this.renderTerritoryBoxes(g, mouseX, mouseY, framePois);
+      String hoveredTerr = this.renderTerritoryBoxes(g, mouseX, mouseY, this.scene.byName.values());
       this.renderCursor(g, 1.5F, CommonColors.WHITE, PointerType.ARROW);
       RenderUtils.disableScissor(g);
       this.renderMapBorder(g);
       this.renderCoordinates(g, mouseX, mouseY);
       this.renderMapButtons(g, mouseX, mouseY, partialTick);
       this.renderZoomWidgets(g, mouseX, mouseY, partialTick);
+      this.highlightsButton.render(g, mouseX, mouseY, partialTick);
       boolean hoveredButton = false;
       if (this.mapButtons != null) {
          for (MapButton btn : this.mapButtons) {
@@ -303,7 +333,7 @@ public class RevampedTerritoryMapScreen extends AbstractMapScreen {
          }
       }
 
-      boolean overControl = hoveredButton
+      boolean overControl = hoveredButton || isHighlightsControl(mouseX, mouseY)
          || this.isMouseOverZoomHandle((double)mouseX, (double)mouseY)
          || (float)mouseX < this.renderX + this.renderedBorderXOffset
          || (float)mouseY < this.renderY + this.renderedBorderYOffset
@@ -323,18 +353,44 @@ public class RevampedTerritoryMapScreen extends AbstractMapScreen {
 
    public boolean doMouseClicked(MouseButtonEvent event, boolean doubleClick) {
       this.pendingSelection = null;
+      if (this.isHighlightsControl(event.x(), event.y())) {
+         return super.doMouseClicked(event, doubleClick);
+      }
       if (!KeyboardUtils.isShiftDown()
          && !this.isMouseOverZoomHandle(event.x(), event.y())
          && this.mapButtons.stream().noneMatch(button -> button.isMouseOver(event.x(), event.y()))
          && event.button() == 0
-         && this.linksEnabled()
-         && this.hoveredTile != null) {
+         && this.isOverHoveredTile(event.x(), event.y())) {
          this.pendingSelection = this.hoveredTile;
          this.pressX = event.x();
          this.pressY = event.y();
       }
 
       return super.doMouseClicked(event, doubleClick);
+   }
+
+   private boolean isHighlightsControl(double x, double y) {
+      return this.highlightsButton != null && x >= this.highlightsButton.getX() && y >= this.highlightsButton.getY()
+         && x < this.highlightsButton.getX() + this.highlightsButton.getWidth()
+         && y < this.highlightsButton.getY() + this.highlightsButton.getHeight();
+   }
+
+   private boolean isOverHoveredTile(double x, double y) {
+      if (this.hoveredTile == null || x < this.renderX + this.renderedBorderXOffset
+         || y < this.renderY + this.renderedBorderYOffset || x >= this.renderX + this.renderedBorderXOffset + this.mapWidth
+         || y >= this.renderY + this.renderedBorderYOffset + this.mapHeight) {
+         return false;
+      }
+      RevampedMapScene.Tile tile = this.scene.byName.get(this.hoveredTile);
+      TerritoryInfo bounds = tile == null ? null : tile.bounds();
+      if (bounds == null) {
+         return false;
+      }
+      float left = MapRenderer.getRenderX(Math.min(bounds.getStartX(), bounds.getEndX()), this.mapCenterX, this.centerX, this.zoomRenderScale);
+      float right = MapRenderer.getRenderX(Math.max(bounds.getStartX(), bounds.getEndX()), this.mapCenterX, this.centerX, this.zoomRenderScale);
+      float top = MapRenderer.getRenderZ(Math.min(bounds.getStartZ(), bounds.getEndZ()), this.mapCenterZ, this.centerZ, this.zoomRenderScale);
+      float bottom = MapRenderer.getRenderZ(Math.max(bounds.getStartZ(), bounds.getEndZ()), this.mapCenterZ, this.centerZ, this.zoomRenderScale);
+      return x >= left && x <= right && y >= top && y <= bottom;
    }
 
    public boolean mouseDragged(MouseButtonEvent event, double deltaX, double deltaY) {
@@ -346,11 +402,13 @@ public class RevampedTerritoryMapScreen extends AbstractMapScreen {
    }
 
    public boolean mouseReleased(MouseButtonEvent event) {
-      if (event.button() == 0 && this.pendingSelection != null && this.linksEnabled() && Math.hypot(event.x() - this.pressX, event.y() - this.pressY) <= 3.0) {
-         this.connectionMode = this.pendingSelection.equals(this.selectedTerritory)
-            ? this.connectionMode.next()
-            : DefenseColorOverlayFeature.ConnectionMode.CONNS;
-         this.selectedTerritory = this.connectionMode == DefenseColorOverlayFeature.ConnectionMode.OFF ? null : this.pendingSelection;
+      if (event.button() == 0 && this.pendingSelection != null && Math.hypot(event.x() - this.pressX, event.y() - this.pressY) <= 3.0) {
+         PotsmodConfigData cfg = PotsmodConfig.getData();
+         if (this.selectedTerritory != null && !this.pendingSelection.equals(this.selectedTerritory) && !cfg.isRevampedMapRetainHighlightMode()) {
+            this.connectionMode = cfg.getRevampedMapClickHighlight();
+         }
+         this.selectedTerritory = this.pendingSelection;
+         this.updateButtonTooltips();
       }
 
       this.pendingSelection = null;
@@ -365,14 +423,13 @@ public class RevampedTerritoryMapScreen extends AbstractMapScreen {
             int alpha = (int)(255.0F * alphaFactor);
             int triColor = alpha << 24 | 16766720;
 
-            for (Entry<String, TerritoryBase> entry : catalog.entrySet()) {
-               String terrName = entry.getKey();
-               TerritoryBase base = entry.getValue();
+            for (String terrName : this.scene.headquarters) {
+               TerritoryBase base = catalog.get(terrName);
                if (base != null && base.connections() != null) {
-                  TerritoryInfo info = MapOwnership.matchingDetails(terrName, this.ownerOf(terrName), getTerritoryInfo(terrName));
-                  if (info != null && info.isHeadquarters()) {
-                     TerritoryInfo hqProf = Models.Territory.getApiTerritoryInfo(terrName);
-                     if (hqProf != null) {
+                  RevampedMapScene.Tile hq = this.scene.byName.get(terrName);
+                  if (hq != null) {
+                     TerritoryInfo hqProf = hq.bounds();
+                     {
                         float hqMinX = MapRenderer.getRenderX(
                            Math.min(hqProf.getStartX(), hqProf.getEndX()), this.mapCenterX, this.centerX, this.zoomRenderScale
                         );
@@ -389,7 +446,8 @@ public class RevampedTerritoryMapScreen extends AbstractMapScreen {
                         float cz1 = (hqMinZ + hqMaxZ) / 2.0F;
 
                         for (String connName : base.connections()) {
-                           TerritoryInfo p2 = Models.Territory.getApiTerritoryInfo(connName);
+                           RevampedMapScene.Tile conn = this.scene.byName.get(connName);
+                           TerritoryInfo p2 = conn == null ? null : conn.bounds();
                            if (p2 != null) {
                               float cx2 = MapRenderer.getRenderX((p2.getStartX() + p2.getEndX()) / 2, this.mapCenterX, this.centerX, this.zoomRenderScale);
                               float cz2 = MapRenderer.getRenderZ((p2.getStartZ() + p2.getEndZ()) / 2, this.mapCenterZ, this.centerZ, this.zoomRenderScale);
@@ -437,72 +495,65 @@ public class RevampedTerritoryMapScreen extends AbstractMapScreen {
    }
 
    private void renderConnections(GuiGraphics g) {
-      if (!(this.zoomRenderScale < 0.08F)) {
-         Map<String, TerritoryBase> catalog = TerritoryBaseManager.getTerritories();
-         if (catalog != null) {
-            boolean isZoomedOut = this.zoomRenderScale < 0.25F;
-            float fade = Math.min(1.0F, (this.zoomRenderScale - 0.08F) / 0.12F);
-            float lineWidth = Math.max(1.1F, Math.min(2.2F, 1.5F * this.zoomRenderScale * 2.2F));
-            Set<String> drawn = new HashSet<>();
-
-            for (Entry<String, TerritoryBase> entry : catalog.entrySet()) {
-               String terrName = entry.getKey();
-               TerritoryBase base = entry.getValue();
-               if (base != null && base.connections() != null) {
-                  TerritoryInfo p1 = Models.Territory.getApiTerritoryInfo(terrName);
-                  if (p1 != null) {
-                     float x1 = MapRenderer.getRenderX((p1.getStartX() + p1.getEndX()) / 2, this.mapCenterX, this.centerX, this.zoomRenderScale);
-                     float z1 = MapRenderer.getRenderZ((p1.getStartZ() + p1.getEndZ()) / 2, this.mapCenterZ, this.centerZ, this.zoomRenderScale);
-                     String g1 = this.ownerOf(terrName).name();
-                     TerritoryInfo info1 = MapOwnership.matchingDetails(terrName, this.ownerOf(terrName), getTerritoryInfo(terrName));
-                     boolean isHq1 = info1 != null && info1.isHeadquarters();
-
-                     for (String connName : base.connections()) {
-                        String pairKey = terrName.compareTo(connName) < 0 ? terrName + "<->" + connName : connName + "<->" + terrName;
-                        if (drawn.add(pairKey)) {
-                           String g2 = this.ownerOf(connName).name();
-                           boolean sameGuild = g1 != null && !g1.isBlank() && g1.equals(g2);
-                           TerritoryInfo info2 = MapOwnership.matchingDetails(connName, this.ownerOf(connName), getTerritoryInfo(connName));
-                           boolean isHq2 = info2 != null && info2.isHeadquarters();
-                           boolean connectedToHq = sameGuild && (isHq1 || isHq2);
-                           if (!isZoomedOut || sameGuild) {
-                              TerritoryInfo p2 = Models.Territory.getApiTerritoryInfo(connName);
-                              if (p2 != null) {
-                                 float x2 = MapRenderer.getRenderX((p2.getStartX() + p2.getEndX()) / 2, this.mapCenterX, this.centerX, this.zoomRenderScale);
-                                 float z2 = MapRenderer.getRenderZ((p2.getStartZ() + p2.getEndZ()) / 2, this.mapCenterZ, this.centerZ, this.zoomRenderScale);
-                                 int baseColor;
-                                 if (connectedToHq) {
-                                    baseColor = 2003199;
-                                 } else if (sameGuild) {
-                                    baseColor = 16775885;
-                                 } else {
-                                    baseColor = 1118481;
-                                 }
-
-                                 int lineAlpha = (int)(221.0F * fade);
-                                 int lineColor = lineAlpha << 24 | baseColor;
-                                 RenderUtils.drawLine(g, CustomColor.fromInt(lineColor), x1, z1, x2, z2, lineWidth);
-                              }
-                           }
-                        }
-                     }
-                  }
-               }
-            }
-         }
+      if (this.zoomRenderScale < 0.08F) return;
+      boolean zoomedOut=this.zoomRenderScale<0.25F;
+      float fade=Math.min(1.0F,(this.zoomRenderScale-0.08F)/0.12F);
+      float width=Math.max(1.1F,Math.min(2.2F,1.5F*this.zoomRenderScale*2.2F));
+      float left=this.renderX+this.renderedBorderXOffset, top=this.renderY+this.renderedBorderYOffset;
+      int alpha=(int)(221F*fade)<<24;
+      for (RevampedMapScene.Link edge : this.scene.links) {
+         if (zoomedOut && !edge.sameGuild()) continue;
+         float x1=MapRenderer.getRenderX(edge.a().cx(),this.mapCenterX,this.centerX,this.zoomRenderScale);
+         float z1=MapRenderer.getRenderZ(edge.a().cz(),this.mapCenterZ,this.centerZ,this.zoomRenderScale);
+         float x2=MapRenderer.getRenderX(edge.b().cx(),this.mapCenterX,this.centerX,this.zoomRenderScale);
+         float z2=MapRenderer.getRenderZ(edge.b().cz(),this.mapCenterZ,this.centerZ,this.zoomRenderScale);
+         if (Math.max(x1,x2)<left-width || Math.min(x1,x2)>left+this.mapWidth+width ||
+             Math.max(z1,z2)<top-width || Math.min(z1,z2)>top+this.mapHeight+width) continue;
+         int color=edge.hq()?2003199:edge.sameGuild()?16775885:1118481;
+         RenderUtils.drawLine(g,CustomColor.fromInt(alpha|color),x1,z1,x2,z2,width);
       }
    }
 
-   private String renderTerritoryBoxes(GuiGraphics g, int mouseX, int mouseY, Collection<TerritoryPoi> pois) {
+   private void updateHighlightCache() {
+      MapHighlightMode mode = this.linksEnabled() ? this.connectionMode : MapHighlightMode.TERRITORY_ONLY;
+      if (this.highlightCacheMode == mode && java.util.Objects.equals(this.highlightCacheTerritory, this.selectedTerritory)
+         && this.highlightCacheSceneGeneration == this.sceneGeneration) {
+         return;
+      }
+      this.highlightCacheMode = mode;
+      this.highlightCacheTerritory = this.selectedTerritory;
+      this.highlightCacheSceneGeneration = this.sceneGeneration;
+      if (this.selectedTerritory == null || !(mode.connections() || mode.externals())) {
+         this.highlightedConnections = Set.of();
+         this.highlightedExternals = Set.of();
+         return;
+      }
+      Set<String> directLinkTiles = this.scene.reachOwned(this.selectedTerritory, 1);
+      this.highlightedConnections = mode.connections() ? directLinkTiles : Set.of();
+      if (mode.externals()) {
+         Set<String> distant = this.scene.reachOwned(this.selectedTerritory, 3);
+         distant.removeAll(directLinkTiles);
+         this.highlightedExternals = distant;
+      } else {
+         this.highlightedExternals = Set.of();
+      }
+   }
+
+   private String renderTerritoryBoxes(GuiGraphics g, int mouseX, int mouseY, Collection<RevampedMapScene.Tile> pois) {
       String hoveredTerritory = null;
       if (pois == null) {
          return null;
       } else {
          boolean isZoomedOut75 = this.zoomRenderScale < 0.28F;
-         Set<String> highlights = this.linksEnabled() && this.selectedTerritory != null
-            ? TerritoryUtils.reach(this.selectedTerritory, this.connectionMode == DefenseColorOverlayFeature.ConnectionMode.CONNS ? 1 : 3)
-            : Set.of();
-         Iterator var8 = pois.iterator();
+         this.updateHighlightCache();
+         PotsmodConfigData highlightConfig = PotsmodConfig.getData();
+         int highlightAlpha = Math.round(highlightConfig.getRevampedMapHighlightOpacity() * 2.55F);
+         Iterator<RevampedMapScene.Tile> var8 = pois.iterator();
+         long frameTimeMs = System.currentTimeMillis();
+         int colorMode = this.getColorMode();
+         // Wynntils' per-territory accessor creates and scans a stream on each call.
+         // Index one snapshot per frame; preserve first-match and friendly-name precedence.
+         Map<String, TerritoryAttackTimer> attackTimers = indexAttackTimers(Models.GuildAttackTimer.getAttackTimers());
 
          while (true) {
             String name;
@@ -516,13 +567,12 @@ public class RevampedTerritoryMapScreen extends AbstractMapScreen {
                      return hoveredTerritory;
                   }
 
-                  TerritoryPoi poi = (TerritoryPoi)var8.next();
-                  name = poi.getName();
-                  profile = TerritoryUtils.bounds(name, poi.getTerritoryInfo());
+                  RevampedMapScene.Tile tile = var8.next();
+                  name = tile.name();
+                  profile = tile.bounds();
                   if (profile != null) {
-                     owner = this.ownerOf(name);
-                     TerritoryInfo raw = getTerritoryInfo(name);
-                     info = MapOwnership.matchingDetails(name, owner, raw == null ? poi.getTerritoryInfo() : raw);
+                     owner = tile.owner();
+                     info = tile.info();
                      if (this.defenseFilter == null) {
                         break;
                      }
@@ -560,13 +610,13 @@ public class RevampedTerritoryMapScreen extends AbstractMapScreen {
                   hoveredTerritory = name;
                }
 
-               boolean isHq = info != null && info.isHeadquarters();
+               boolean isHq = this.scene.headquarters.contains(name);
                int guildRgb = owner.color().asInt() & 16777215;
-               long heldMs = owner.acquired() == null ? -1L : System.currentTimeMillis() - owner.acquired().toEpochMilli();
+               long heldMs = owner.acquired() == null ? -1L : frameTimeMs - owner.acquired().toEpochMilli();
                boolean inAttackCooldown = heldMs >= 0L && heldMs < 600000L;
-               boolean isGuildColorMode = this.getColorMode() == 0 && (!this.showResourceColors || info == null || info.getResourceColors().isEmpty());
+               boolean isGuildColorMode = colorMode == 0 && (!this.showResourceColors || info == null || info.getResourceColors().isEmpty());
                int baseRgb;
-               if (this.getColorMode() == 1) {
+               if (colorMode == 1) {
                   GuildResourceValues def = info != null ? info.getDefences() : GuildResourceValues.VERY_LOW;
                   baseRgb = getDefenseTierColorHex(def) & 16777215;
                } else if (this.showResourceColors && info != null && !info.getResourceColors().isEmpty()) {
@@ -575,6 +625,8 @@ public class RevampedTerritoryMapScreen extends AbstractMapScreen {
                   baseRgb = guildRgb;
                }
 
+               // Keep the subtle cooldown fill, never apply its red tint to the tile border.
+               int outlineRgb = baseRgb;
                if (inAttackCooldown && isGuildColorMode) {
                   int r = baseRgb >> 16 & 0xFF;
                   int gC = baseRgb >> 8 & 0xFF;
@@ -588,37 +640,28 @@ public class RevampedTerritoryMapScreen extends AbstractMapScreen {
                int fillAlpha = isHovered ? 88 : (inAttackCooldown && isGuildColorMode ? 72 : 54);
                int fillColor = fillAlpha << 24 | baseRgb;
                g.fill((int)rx, (int)rz, (int)(rx + rw), (int)(rz + rh), fillColor);
-               int borderCol = inAttackCooldown ? -56798 : (isHq ? -10496 : (isHovered ? 255 : 192) << 24 | baseRgb);
+               int borderCol = isHq ? -10496 : (isHovered ? 255 : 192) << 24 | outlineRgb;
                g.renderOutline((int)rx, (int)rz, (int)rw, (int)rh, borderCol);
-               if (isHq && rw >= 4.0F && rh >= 4.0F && !inAttackCooldown) {
+               if (isHq && rw >= 4.0F && rh >= 4.0F) {
                   g.renderOutline((int)rx + 1, (int)rz + 1, (int)rw - 2, (int)rh - 2, -10496);
                }
 
-               if (!highlights.isEmpty() && highlights.contains(name)) {
-                  PotsmodConfigData config = PotsmodConfig.getData();
-                  int rgb = (
-                        this.connectionMode == DefenseColorOverlayFeature.ConnectionMode.CONNS
-                           ? config.getHighlightColorConns()
-                           : config.getHighlightColorExternals()
-                     )
-                     & 16777215;
-                  g.fill((int)rx, (int)rz, (int)rx2, (int)rz2, -2147483648 | rgb);
+               boolean directHighlight = this.highlightedConnections.contains(name);
+               if (directHighlight || this.highlightedExternals.contains(name)) {
+                  int rgb = (directHighlight ? highlightConfig.getHighlightColorConns() : highlightConfig.getHighlightColorExternals()) & 0xFFFFFF;
+                  if (highlightAlpha != 0) {
+                     g.fill((int)rx, (int)rz, (int)rx2, (int)rz2, highlightAlpha << 24 | rgb);
+                  }
                   g.renderOutline((int)rx, (int)rz, (int)rw, (int)rh, 0xFF000000 | rgb);
                }
 
-               if (this.linksEnabled() && name.equals(this.selectedTerritory)) {
+               if (name.equals(this.selectedTerritory)) {
                   g.renderOutline((int)rx, (int)rz, (int)rw, (int)rh, -1);
                }
 
-               String friendlyName = profile != null ? profile.getFriendlyName() : name;
-               Optional<TerritoryAttackTimer> attackTimerCheck = Models.GuildAttackTimer.getAttackTimerForTerritory(friendlyName);
-               if (!attackTimerCheck.isPresent() && !friendlyName.equals(name)) {
-                  attackTimerCheck = Models.GuildAttackTimer.getAttackTimerForTerritory(name);
-               }
-
-               if (attackTimerCheck.isPresent()) {
-                  long nowPulse = System.currentTimeMillis();
-                  float boxPulse = (float)Math.sin((double)nowPulse / 200.0) * 0.5F + 0.5F;
+               TerritoryAttackTimer attackTimer = attackTimerForTile(attackTimers, profile.getFriendlyName(), name);
+               if (attackTimer != null) {
+                  float boxPulse = (float)Math.sin((double)frameTimeMs / 200.0) * 0.5F + 0.5F;
                   int boxPulseAlpha = (int)(160.0F + boxPulse * 95.0F);
                   int pulseRed = boxPulseAlpha << 24 | 16720418;
                   g.renderOutline((int)rx, (int)rz, (int)rw, (int)rh, pulseRed);
@@ -635,9 +678,9 @@ public class RevampedTerritoryMapScreen extends AbstractMapScreen {
                   RenderUtils.drawTexturedRect(g, Texture.GUILD_HEADQUARTERS, (float)((int)rx + 2), (float)((int)rz + 2));
                }
 
-               String tag = this.showTerritoryAbbreviation ? getTerritoryAbbreviation(name) : owner.tag();
+               String tag = this.showTerritoryAbbreviation ? null : owner.tag();
                if (tag == null || tag.isEmpty()) {
-                  tag = getTerritoryAbbreviation(name);
+                  tag = this.abbreviationsByTile.computeIfAbsent(name, RevampedTerritoryMapScreen::getTerritoryAbbreviation);
                }
 
                int tagColor = 0xFF000000 | guildRgb;
@@ -654,21 +697,13 @@ public class RevampedTerritoryMapScreen extends AbstractMapScreen {
 
                   g.drawString(this.font, tag, -tw / 2, -4, tagColor, true);
                   g.pose().popMatrix();
-                  String friendly = profile != null ? profile.getFriendlyName() : name;
-                  Optional<TerritoryAttackTimer> attackTimerOpt = Models.GuildAttackTimer.getAttackTimerForTerritory(friendly);
-                  if (!attackTimerOpt.isPresent() && !friendly.equals(name)) {
-                     attackTimerOpt = Models.GuildAttackTimer.getAttackTimerForTerritory(name);
-                  }
-
-                  if (attackTimerOpt.isPresent()) {
-                     TerritoryAttackTimer attackTimer = attackTimerOpt.get();
+                  if (attackTimer != null) {
                      String warStr = "⚔ " + attackTimer.timerString();
                      int warW = this.font.width(warStr);
                      float centerX = rx + rw / 2.0F;
                      float centerY = rz + rh / 2.0F;
                      float warScale = rw < (float)(warW + 4) ? Math.max(0.7F, (rw - 2.0F) / (float)warW) : 1.0F;
-                     long timeMs = System.currentTimeMillis();
-                     float pulse = (float)Math.sin((double)timeMs / 250.0) * 0.5F + 0.5F;
+                     float pulse = (float)Math.sin((double)frameTimeMs / 250.0) * 0.5F + 0.5F;
                      int bgAlpha = 208;
                      int badgeBg = bgAlpha << 24 | 2228224;
                      int borderAlpha = (int)(180.0F + pulse * 75.0F);
@@ -692,7 +727,7 @@ public class RevampedTerritoryMapScreen extends AbstractMapScreen {
                      g.drawString(this.font, warStr, -warW / 2, -9 / 2, -48060, true);
                      g.pose().popMatrix();
                   } else if (!isZoomedOut75 && rw >= 14.0F && rh >= 12.0F) {
-                     String timerStr = formatHeldTimer(owner.acquired());
+                     String timerStr = this.cachedHeldLabel(name, owner.acquired(), heldMs);
                      if (timerStr != null && !timerStr.isEmpty()) {
                         GuildResourceValues treasx = info != null ? info.getTreasury() : GuildResourceValues.VERY_LOW;
                         int timerColor = getTreasuryColorHex(treasx);
@@ -713,9 +748,12 @@ public class RevampedTerritoryMapScreen extends AbstractMapScreen {
                }
 
                if (!isZoomedOut75 && rw >= 12.0F && rh >= 14.0F) {
-                  TerritoryBase base = TerritoryBaseManager.getTerritory(name);
-                  List<Identifier> prodIcons = new ArrayList<>();
-                  collectResourceIcons(prodIcons, base, info);
+                  List<Identifier> prodIcons = this.resourceIconsByTile.get(name);
+                  if (prodIcons == null) {
+                     prodIcons = new ArrayList<>(5);
+                     collectResourceIcons(prodIcons, TerritoryBaseManager.getTerritory(name), info);
+                     this.resourceIconsByTile.put(name, prodIcons);
+                  }
                   if (!prodIcons.isEmpty()) {
                      int iconCount = prodIcons.size();
                      int iconSize = Math.max(8, Math.min(13, (int)Math.min((rw - 2.0F) / (float)iconCount, rh * 0.35F)));
@@ -733,6 +771,32 @@ public class RevampedTerritoryMapScreen extends AbstractMapScreen {
             }
          }
       }
+   }
+
+   static Map<String, TerritoryAttackTimer> indexAttackTimers(List<TerritoryAttackTimer> timers) {
+      if (timers.isEmpty()) return Map.of();
+      Map<String, TerritoryAttackTimer> byName = new HashMap<>();
+      for (TerritoryAttackTimer timer : timers) byName.putIfAbsent(timer.territoryName(), timer);
+      return byName;
+   }
+
+   static TerritoryAttackTimer attackTimerForTile(Map<String, TerritoryAttackTimer> byName, String friendlyName, String name) {
+      TerritoryAttackTimer byFriendlyName = friendlyName == null ? null : byName.get(friendlyName);
+      return byFriendlyName != null || name.equals(friendlyName) ? byFriendlyName : byName.get(name);
+   }
+
+   private record HeldLabel(Instant acquired, long seconds, String value) {}
+
+   private String cachedHeldLabel(String name, Instant acquired, long heldMs) {
+      if (acquired == null) return null;
+      long seconds = Math.max(0L, heldMs) / 1000L;
+      HeldLabel label = this.heldLabelByTile.get(name);
+      if (label == null || label.seconds() != seconds || !acquired.equals(label.acquired())) {
+         label = new HeldLabel(acquired, seconds, formatHeldSeconds(seconds));
+         this.heldLabelByTile.put(name, label);
+      }
+
+      return label.value();
    }
 
    private static void collectResourceIcons(List<Identifier> list, TerritoryBase base, TerritoryInfo info) {
@@ -863,7 +927,7 @@ public class RevampedTerritoryMapScreen extends AbstractMapScreen {
 
       MapOwnership.Owner owner = this.ownerOf(terrName);
       info = MapOwnership.matchingDetails(terrName, owner, info);
-      boolean isHq = info != null && info.isHeadquarters();
+      boolean isHq = this.scene.headquarters.contains(terrName);
       ChatFormatting nameStyle = isHq ? ChatFormatting.GOLD : ChatFormatting.WHITE;
       lines.add(Component.literal(terrName).withStyle(new ChatFormatting[]{nameStyle, ChatFormatting.BOLD}));
       String guildName = owner.name();
@@ -895,6 +959,7 @@ public class RevampedTerritoryMapScreen extends AbstractMapScreen {
 
       if (info == null) {
          lines.add(Component.literal("Waiting for current territory data").withStyle(ChatFormatting.GRAY));
+         lines.add(Component.literal("Fastest Queue (est.): " + TerritoryUtils.getQueueEstimateLabel(terrName)).withStyle(ChatFormatting.GOLD));
          RenderUtils.renderTooltip(g, lines, mouseX + 12, mouseY);
       } else {
          GuildResourceValues treasury = info != null ? info.getTreasury() : GuildResourceValues.VERY_LOW;
@@ -948,10 +1013,8 @@ public class RevampedTerritoryMapScreen extends AbstractMapScreen {
             lines.add(row.component());
          }
 
-         int queueTime = TerritoryUtils.getQueueTime(terrName);
          lines.add(Component.literal(""));
-         String qStr = queueTime >= 0 ? "Fastest Queue: " + queueTime + "m" : "Fastest Queue: None";
-         lines.add(Component.literal(qStr).withStyle(ChatFormatting.GOLD));
+         lines.add(Component.literal("Fastest Queue (est.): " + TerritoryUtils.getQueueEstimateLabel(terrName)).withStyle(ChatFormatting.GOLD));
          int tipX = mouseX + 12;
          RenderUtils.renderTooltip(g, lines, tipX, mouseY);
       }
@@ -965,13 +1028,9 @@ public class RevampedTerritoryMapScreen extends AbstractMapScreen {
       }
    }
 
-   private static TerritoryInfo getTerritoryInfo(String name) {
-      TerritoryPoi poi = ((TerritoryModelAccessor)(Object)Models.Territory).getTerritoryPoiMap().get(name);
-      return poi == null ? null : poi.getTerritoryInfo();
-   }
-
    private MapOwnership.Owner ownerOf(String name) {
-      return this.frameOwners.computeIfAbsent(name, n -> MapOwnership.resolve(n, getTerritoryInfo(n), Models.Territory.getApiTerritoryInfo(n)));
+      RevampedMapScene.Tile tile = this.scene.byName.get(name);
+      return tile == null ? MapOwnership.Owner.UNKNOWN : tile.owner();
    }
 
    private static String getTerritoryAbbreviation(String name) {
@@ -1015,18 +1074,21 @@ public class RevampedTerritoryMapScreen extends AbstractMapScreen {
          return null;
       } else {
          long diffMs = Math.max(0L, System.currentTimeMillis() - acquired.toEpochMilli());
-         long totalSeconds = diffMs / 1000L;
-         long days = totalSeconds / 86400L;
-         long hours = totalSeconds % 86400L / 3600L;
-         long minutes = totalSeconds % 3600L / 60L;
-         long seconds = totalSeconds % 60L;
-         if (days > 0L) {
-            return days + "d " + hours + "h";
-         } else if (hours > 0L) {
-            return hours + "h " + minutes + "m";
-         } else {
-            return minutes > 0L ? minutes + "m " + seconds + "s" : seconds + "s";
-         }
+         return formatHeldSeconds(diffMs / 1000L);
+      }
+   }
+
+   private static String formatHeldSeconds(long totalSeconds) {
+      long days = totalSeconds / 86400L;
+      long hours = totalSeconds % 86400L / 3600L;
+      long minutes = totalSeconds % 3600L / 60L;
+      long seconds = totalSeconds % 60L;
+      if (days > 0L) {
+         return days + "d " + hours + "h";
+      } else if (hours > 0L) {
+         return hours + "h " + minutes + "m";
+      } else {
+         return minutes > 0L ? minutes + "m " + seconds + "s" : seconds + "s";
       }
    }
 

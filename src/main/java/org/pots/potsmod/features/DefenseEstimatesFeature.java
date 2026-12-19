@@ -3,7 +3,6 @@ package org.pots.potsmod.features;
 import com.wynntils.core.components.Models;
 import com.wynntils.models.territories.TerritoryInfo;
 import com.wynntils.models.territories.type.GuildResource;
-import com.wynntils.models.territories.type.GuildResourceValues;
 import com.wynntils.models.territories.type.TerritoryUpgrade;
 import com.wynntils.services.map.pois.TerritoryPoi;
 import com.wynntils.utils.type.CappedValue;
@@ -31,14 +30,16 @@ public class DefenseEstimatesFeature extends Feature {
    private int lastCachedMapTick = -1;
 
    private static int coverage(TerritoryInfo row) {
-      if (row != null && row.getGuildInfo() != null && row.getDefences() != null && row.getDefences() != GuildResourceValues.NONE) {
+      if (DefenseEstimateUtils.hasDefenseTier(row) && row.getGuildInfo() != null) {
          int materials = 0;
 
+         boolean emerald = false;
          for (GuildResource resource : GuildResource.values()) {
             CappedValue v = row.getStorage(resource);
-            boolean ok = v != null && v.max() > 0 && v.current() >= 0 && v.current() <= v.max();
-            if (resource == GuildResource.EMERALD && !ok) {
-               return -1;
+            boolean ok = v != null && v.max() > 0 && v.current() >= 0 && v.current() <= v.max()
+               && row.getGeneration(resource) >= 0;
+            if (resource == GuildResource.EMERALD) {
+               emerald = ok;
             }
 
             if (resource.isMaterialResource() && ok) {
@@ -46,7 +47,7 @@ public class DefenseEstimatesFeature extends Feature {
             }
          }
 
-         return materials;
+         return emerald ? 1 + materials : 0;
       } else {
          return -1;
       }
@@ -73,11 +74,11 @@ public class DefenseEstimatesFeature extends Feature {
          for (TerritoryInfo candidate : new TerritoryInfo[]{selected, api, supplemental, visible}) {
             if (compatible(visible, candidate) && compatible(api, candidate)) {
                int n = coverage(candidate);
-               if (n == 4) {
+               if (n == 5) {
                   return candidate;
                }
 
-               if (n >= 2 && n > best) {
+               if (n > best) {
                   most = candidate;
                   best = n;
                }

@@ -54,7 +54,7 @@ public final class StockEvidence {
       int global
    ) {
       if (s != null && s.size() == 4 && tier >= 1 && tier <= 5 && emerald != null && emerald.valid()) {
-         if (s.stream().filter(x -> x != null && x.valid()).count() < 2L) {
+         if (s.stream().filter(x -> x != null && x.hasStockSignal()).count() < 2L) {
             return null;
          } else {
             List<StockEvidence.Trial> winners = new ArrayList<>();
@@ -103,7 +103,7 @@ public final class StockEvidence {
                         int p = row != null && row.generation() > 0 ? setup.period : 4;
                         ArrayList<StockEvidence.Choice> good = new ArrayList<>();
                         int threshold = 2;
-                        if (row != null && row.valid() && row.held() < row.limit()) {
+                        if (row != null && row.hasStockSignal()) {
                            for (int c = 0; c < core[i].length; c++) {
                               for (int b = 0; b < extra[i].length; b++) {
                                  boolean fits = false;

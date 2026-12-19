@@ -1,14 +1,11 @@
 package org.pots.potsmod.features.economysandbox;
 
-import com.wynntils.core.components.Models;
-import com.wynntils.models.territories.TerritoryInfo;
-import com.wynntils.models.territories.type.GuildResourceValues;
 import com.wynntils.models.territories.type.TerritoryUpgrade;
 import java.util.Collection;
 import java.util.Map.Entry;
 
 final class GuildImportRoster {
-   static EconomySandboxState stage(String guild, Collection<ImportRow> items, EconomySandboxState previous) {
+   static EconomySandboxState stage(Collection<ImportRow> items, EconomySandboxState previous) {
       if (items.isEmpty()) {
          throw new IllegalArgumentException("The territory list is empty");
       } else {
@@ -47,25 +44,19 @@ final class GuildImportRoster {
          for (ImportRow row : items) {
             String namex = row.name();
             EconomySandboxData.TreasuryTier tier = null;
-            TerritoryInfo api = Models.Territory.getApiTerritoryInfo(namex);
-            if (api != null
-               && api.getGuildInfo() != null
-               && guild.equalsIgnoreCase(api.getGuild())
-               && api.getTreasury() != null
-               && api.getTreasury() != GuildResourceValues.NONE) {
-               tier = EconomySandboxData.TreasuryTier.valueOf(api.getTreasury().name());
-            }
-
-            if (tier == null) {
-               int hops = fresh.getHqDistance(namex);
-               double observed = (double)row.treasuryBonus();
-               if (observed >= 0.0 && (hops >= 0 || observed == 0.0)) {
-                  double distance = EconomySandboxData.getTreasuryDistanceModifier(hops);
-
-                  for (EconomySandboxData.TreasuryTier candidate : EconomySandboxData.TreasuryTier.values()) {
-                     if (Math.abs(candidate.getRate() * 100.0 * distance - observed) < 0.06) {
-                        tier = candidate;
+            // The management menu is the observation. Do not overwrite it
+            // with an unrelated API refresh, or guess a tier from an ambiguous
+            // rate (for example 0% on an unconnected territory).
+            int hops = fresh.getHqDistance(namex);
+            double distance = EconomySandboxData.getTreasuryDistanceModifier(hops);
+            if (hops >= 0 && distance > 0.0 && row.treasuryBonus() >= 0.0f) {
+               for (EconomySandboxData.TreasuryTier candidate : EconomySandboxData.TreasuryTier.values()) {
+                  if (Math.abs(candidate.getRate() * 100.0 * distance - row.treasuryBonus()) < 0.06) {
+                     if (tier != null) {
+                        tier = null;
+                        break;
                      }
+                     tier = candidate;
                   }
                }
             }

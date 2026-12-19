@@ -7,6 +7,7 @@ import com.wynntils.core.components.Managers;
 import com.wynntils.models.territories.TerritoryInfo;
 import com.wynntils.models.territories.type.GuildResource;
 import java.net.http.HttpResponse;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.HashMap;
@@ -33,14 +34,45 @@ public class TerritoryApiFeature extends Feature {
    private long generation;
    private boolean inFlight;
    private Map<String, TerritoryInfo> rows = Map.of();
+   // Only the latest immutable response is retained. Identical replies renew freshness without
+   // decoding hundreds of rows or invalidating all map/estimate caches again.
+   private String lastBody;
+   private Map<String, String> declaredHqs = Map.of();
+   private boolean completeRows;
+   private long revision;
    private long lastAccepted;
    private long territoryLastTick;
 
-   private static TerritoryApiFeature.Result read(HttpResponse<String> reply) {
+   private static TerritoryApiFeature.Result read(HttpResponse<String> reply, String previousBody) {
       if (reply.statusCode() != 200) {
-         return new TerritoryApiFeature.Result(reply.statusCode(), reply.headers().firstValue("retry-after").orElse(null), 0L, Map.of());
+         String retry = reply.headers().firstValue("retry-after").orElse(null);
+         if (retry == null && reply.statusCode() == 429) {
+            retry = reply.headers().firstValue("ratelimit-reset").orElse(null);
+         }
+         return new TerritoryApiFeature.Result(reply.statusCode(), retry, 0L, null, null, null, false, -1L);
       } else {
-         JsonObject doc = JsonParser.parseString(reply.body()).getAsJsonObject();
+         long tick = TerritoryPollPolicy.tick(reply.headers().firstValue("territorylasttick").orElse(null));
+         String body = reply.body();
+         long cacheRemaining = TerritoryPollPolicy.cacheRemainingNearExpiry(reply.headers());
+         if (body != null && body.equals(previousBody)) return new Result(200, null, tick, null, null, null, false, cacheRemaining);
+         JsonObject doc = JsonParser.parseString(body).getAsJsonObject();
+         Map<String, String> declared = new HashMap<>();
+         // Keep downstream estimates in step with the same canonical marker. A guild can
+         // move HQ without recapturing either holding; stale per-territory flags otherwise
+         // give the former HQ a second copy of the large HQ tower bonuses.
+         Map<String, String> confirmed = new HashMap<>();
+         java.util.Set<String> conflicts = new java.util.HashSet<>();
+         for (Entry<String, JsonElement> e : doc.entrySet()) {
+            JsonObject row = object(e.getValue());
+            JsonObject guild = row == null ? null : object(row.get("guild"));
+            String identity = identity(guild), target = guild == null ? null : string(guild.get("hq"));
+            if (identity == null || target == null) continue;
+            JsonObject targetRow = object(doc.get(target));
+            if (targetRow == null || !identity.equals(identity(object(targetRow.get("guild"))))) continue;
+            String previous = confirmed.putIfAbsent(identity, target);
+            if (previous != null && !previous.equals(target)) conflicts.add(identity);
+         }
+         conflicts.forEach(confirmed::remove);
          Map<String, TerritoryInfo> parsed = new HashMap<>();
 
          for (Entry<String, JsonElement> entry : doc.entrySet()) {
@@ -48,9 +80,16 @@ public class TerritoryApiFeature extends Feature {
                JsonObject row = entry.getValue().getAsJsonObject();
                if (row.has("guild") && row.has("location")) {
                   row.addProperty("name", entry.getKey());
+                  String canonical = confirmed.get(identity(object(row.get("guild"))));
+                  if (canonical != null) row.addProperty("hq", canonical.equals(entry.getKey()));
 
                   try {
                      parsed.put(entry.getKey(), TerritoryUtils.territoryInfoFromJson(row));
+                     JsonElement hq = row.getAsJsonObject("guild").get("hq");
+                     if (hq != null && hq.isJsonPrimitive() && hq.getAsJsonPrimitive().isString()) {
+                        String value = hq.getAsString().trim();
+                        if (!value.isEmpty()) declared.put(entry.getKey(), value);
+                     }
                   } catch (RuntimeException var7) {
                   }
                }
@@ -61,10 +100,26 @@ public class TerritoryApiFeature extends Feature {
             throw new IllegalArgumentException("No usable territory rows");
          } else {
             return new TerritoryApiFeature.Result(
-               200, null, TerritoryPollPolicy.tick(reply.headers().firstValue("territorylasttick").orElse(null)), Map.copyOf(parsed)
+               200, null, tick, Map.copyOf(parsed), Map.copyOf(declared), body, parsed.size() == doc.size(), cacheRemaining
             );
          }
       }
+   }
+
+   private static JsonObject object(JsonElement value) {
+      return value != null && value.isJsonObject() ? value.getAsJsonObject() : null;
+   }
+
+   private static String string(JsonElement value) {
+      if (value == null || !value.isJsonPrimitive() || !value.getAsJsonPrimitive().isString()) return null;
+      String text = value.getAsString().trim();
+      return text.isEmpty() ? null : text;
+   }
+
+   private static String identity(JsonObject guild) {
+      if (guild == null) return null;
+      String uuid = string(guild.get("uuid")), name = string(guild.get("name"));
+      return uuid != null ? "u:"+uuid : name != null ? "n:"+name.toLowerCase(java.util.Locale.ROOT) : null;
    }
 
    private void onTick(Minecraft mc) {
@@ -74,6 +129,10 @@ public class TerritoryApiFeature extends Feature {
          this.active = wanted;
          this.inFlight = false;
          this.rows = Map.of();
+         this.declaredHqs = Map.of();
+         this.completeRows = false;
+         this.lastBody = null;
+         this.revision++;
          this.territoryLastTick = 0L;
          this.policy.reset();
       }
@@ -81,23 +140,32 @@ public class TerritoryApiFeature extends Feature {
       if (this.active != null && !this.inFlight && this.policy.ready(System.nanoTime())) {
          this.inFlight = true;
          long ticket = this.generation;
+         String previousBody = this.lastBody;
+         long started = System.nanoTime();
          String base = PotsmodConfig.getData().getApiBase();
-         WebUtils.queryRawAPIAsyncH((base.endsWith("/") ? base : base + "/") + "guild/list/territory")
-            .thenApply(TerritoryApiFeature::read)
+         WebUtils.queryRawAPIAsyncH((base.endsWith("/") ? base : base + "/") + "guild/list/territory", Duration.ofSeconds(10L))
+            .thenApply(reply -> read(reply, previousBody))
             .whenComplete((res, error) -> mc.execute(() -> {
                   if (ticket == this.generation && this.active == mc.getConnection() && this.enabled) {
                      this.inFlight = false;
                      long now = System.nanoTime();
                      if (error == null && res.status == 200) {
-                        this.rows = res.rows;
+                        boolean changed = res.rows != null || !this.fresh();
+                        if (res.rows != null) {
+                           this.rows = res.rows;
+                           this.declaredHqs = res.declared;
+                           this.completeRows = res.completeRows;
+                           this.lastBody = res.body;
+                        }
                         this.lastAccepted = now;
-                        this.policy.success(now);
+                        this.policy.success(started, now, res.cacheRemainingMs);
+                        if (changed) this.revision++;
                         if (this.territoryLastTick != res.tick) {
                            this.territoryLastTick = res.tick;
                            REventBus.dispatch(new GuildMapResourcesUpdateEvent());
                         }
 
-                        REventBus.dispatch(new GuildMapUpdateEvent());
+                        if (changed) REventBus.dispatch(new GuildMapUpdateEvent());
                      } else {
                         long delay = this.policy.failure(now, res == null ? null : res.retry, Instant.now());
                         PotsmodClient.LOGGER.debug("Territory refresh unavailable; retry in {} ms", delay);
@@ -115,15 +183,29 @@ public class TerritoryApiFeature extends Feature {
       return (Collection<TerritoryInfo>)(this.fresh() ? this.rows.values() : List.of());
    }
 
+   /** A successful, fully parsed ownership map from the unpaginated territory endpoint. */
+   public boolean hasCompleteRows() {
+      return this.fresh() && this.completeRows;
+   }
+
+   public long sceneRevision() {
+      return this.fresh() ? this.revision : ~this.revision;
+   }
+
+   public String declaredHeadquarters(String territory) {
+      return territory != null && this.fresh() ? this.declaredHqs.get(territory) : null;
+   }
+
    public TerritoryInfo freshRow(String name) {
       return name != null && this.fresh() ? this.rows.get(name) : null;
    }
 
    public TerritoryInfo fillMissing(String name, TerritoryInfo visible) {
-      if (visible != null && this.fresh() && visible.getStorage(GuildResource.EMERALD) == null) {
+      if (visible != null && this.fresh()) {
          TerritoryInfo sample = this.rows.get(name);
          return sample != null
                && sample.hasDetails()
+               && (visible.getStorage(GuildResource.EMERALD) == null || visible.isHeadquarters() != sample.isHeadquarters())
                && Objects.equals(visible.getGuild(), sample.getGuild())
                && (visible.getAcquired() == null || visible.getAcquired().equals(sample.getAcquired()))
             ? sample
@@ -143,6 +225,6 @@ public class TerritoryApiFeature extends Feature {
       return this.territoryLastTick;
    }
 
-   private static record Result(int status, String retry, long tick, Map<String, TerritoryInfo> rows) {
+   private static record Result(int status, String retry, long tick, Map<String, TerritoryInfo> rows, Map<String, String> declared, String body, boolean completeRows, long cacheRemainingMs) {
    }
 }

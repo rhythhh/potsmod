@@ -9,6 +9,7 @@ import com.wynntils.utils.colors.CustomColor;
 import com.wynntils.utils.render.MapRenderer;
 import com.wynntils.utils.render.RenderUtils;
 import com.wynntils.utils.type.Pair;
+import java.util.Collection;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
@@ -123,18 +124,23 @@ public abstract class TerritoryManagementScreenMixin {
          float centerX = accessor.getCenterX();
          float centerZ = accessor.getCenterZ();
          float zoomRenderScale = accessor.getZoomRenderScale();
-         this.renderOwnedConnections(g, mapCenterX, mapCenterZ, centerX, centerZ, zoomRenderScale);
-         this.renderOwnedHqTriangles(g, mapCenterX, mapCenterZ, centerX, centerZ, zoomRenderScale);
+         if (zoomRenderScale >= 0.08F && this.holder != null) {
+            var ownedItems = this.holder.territoryItems();
+            if (ownedItems != null && !ownedItems.isEmpty()) {
+               this.renderOwnedConnections(g, mapCenterX, mapCenterZ, centerX, centerZ, zoomRenderScale, ownedItems);
+               this.renderOwnedHqTriangles(g, mapCenterX, mapCenterZ, centerX, centerZ, zoomRenderScale, ownedItems);
+            }
+         }
       }
    }
 
    @Unique
-   private void renderOwnedConnections(GuiGraphics g, float mapCenterX, float mapCenterZ, float centerX, float centerZ, float zoomRenderScale) {
-      if (!(zoomRenderScale < 0.08F) && this.holder != null && this.holder.territoryItems() != null) {
+   private void renderOwnedConnections(GuiGraphics g, float mapCenterX, float mapCenterZ, float centerX, float centerZ, float zoomRenderScale, Collection<Pair<ItemStack, TerritoryItem>> ownedItems) {
+      if (!(zoomRenderScale < 0.08F)) {
          Set<String> owned = new HashSet<>();
          String hqName = null;
 
-         for (Pair<ItemStack, TerritoryItem> pair : this.holder.territoryItems()) {
+         for (Pair<ItemStack, TerritoryItem> pair : ownedItems) {
             if (pair != null && pair.b() != null) {
                String name = ((TerritoryItem)pair.b()).getName();
                owned.add(name);
@@ -187,12 +193,12 @@ public abstract class TerritoryManagementScreenMixin {
    }
 
    @Unique
-   private void renderOwnedHqTriangles(GuiGraphics g, float mapCenterX, float mapCenterZ, float centerX, float centerZ, float zoomRenderScale) {
-      if (!(zoomRenderScale < 0.25F) && this.holder != null && this.holder.territoryItems() != null) {
+   private void renderOwnedHqTriangles(GuiGraphics g, float mapCenterX, float mapCenterZ, float centerX, float centerZ, float zoomRenderScale, Collection<Pair<ItemStack, TerritoryItem>> ownedItems) {
+      if (!(zoomRenderScale < 0.25F)) {
          String hqName = null;
          Set<String> owned = new HashSet<>();
 
-         for (Pair<ItemStack, TerritoryItem> pair : this.holder.territoryItems()) {
+         for (Pair<ItemStack, TerritoryItem> pair : ownedItems) {
             if (pair != null && pair.b() != null) {
                String name = ((TerritoryItem)pair.b()).getName();
                owned.add(name);

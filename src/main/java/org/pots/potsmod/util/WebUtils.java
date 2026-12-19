@@ -22,17 +22,21 @@ public final class WebUtils {
    }
 
    public static CompletableFuture<HttpResponse<String>> queryRawAPIAsyncH(String url) {
+      return queryRawAPIAsyncH(url, Duration.ofSeconds(5L));
+   }
+
+   public static CompletableFuture<HttpResponse<String>> queryRawAPIAsyncH(String url, Duration timeout) {
       try {
-         return CLIENT.sendAsync(request(url), BodyHandlers.ofString());
+         return CLIENT.sendAsync(request(url, timeout), BodyHandlers.ofString());
       } catch (Exception var2) {
          return CompletableFuture.failedFuture(new RuntimeException("API request failed", var2));
       }
    }
 
-   private static HttpRequest request(String url) {
+   private static HttpRequest request(String url, Duration timeout) {
       return HttpRequest.newBuilder()
          .uri(URI.create(url))
-         .timeout(Duration.ofSeconds(5L))
+         .timeout(timeout)
          .GET()
          .header("User-Agent", "RMod/1.0 (Minecraft Mod)")
          .header("Accept", "application/json")

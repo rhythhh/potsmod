@@ -6,7 +6,6 @@ import com.wynntils.models.territories.type.GuildResourceValues;
 import com.wynntils.models.territories.type.TerritoryUpgrade;
 import java.time.Instant;
 import java.util.Collection;
-import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
@@ -57,13 +56,11 @@ public final class LiveImportObservations {
                      || info.getDefences() == GuildResourceValues.NONE
                      || info.getDefences().name().equals(staged.getTerritory(name).getDefenseDifficultyName().toUpperCase(Locale.ROOT).replace(' ', '_'))
                )) {
-               EnumMap<TerritoryUpgrade, Integer> levels = new EnumMap<>(TerritoryUpgrade.class);
-
-               for (TerritoryUpgrade upgrade : TerritoryUpgrade.values()) {
-                  levels.put(upgrade, item.upgrades().getOrDefault(upgrade, 0));
+               // Only store upgrades the server actually emitted in the tooltip.
+               // Omitted upgrade lines are not a measured level of zero.
+               if (!item.upgrades().isEmpty()) {
+                  captured.put(name, new LiveImportObservations.Row(guild, info.getAcquired(), Map.copyOf(item.upgrades())));
                }
-
-               captured.put(name, new LiveImportObservations.Row(guild, info.getAcquired(), Map.copyOf(levels)));
             }
          }
 

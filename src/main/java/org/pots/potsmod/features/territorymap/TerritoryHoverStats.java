@@ -1,7 +1,7 @@
 package org.pots.potsmod.features.territorymap;
 
 import com.wynntils.models.territories.TerritoryInfo;
-import com.wynntils.models.territories.type.GuildResourceValues;
+import com.wynntils.models.territories.type.GuildResource;
 import com.wynntils.models.territories.type.TerritoryUpgrade;
 import java.util.ArrayList;
 import java.util.EnumMap;
@@ -23,6 +23,11 @@ public final class TerritoryHoverStats {
    private static final List<TerritoryUpgrade> CORE = List.of(
       TerritoryUpgrade.DAMAGE, TerritoryUpgrade.ATTACK, TerritoryUpgrade.HEALTH, TerritoryUpgrade.DEFENCE
    );
+
+   private static final String ORE = GuildResource.ORE.getSymbol() + " ";
+   private static final String CROP = GuildResource.CROP.getSymbol() + " ";
+   private static final String FISH = GuildResource.FISH.getSymbol() + " ";
+   private static final String WOOD = GuildResource.WOOD.getSymbol() + " ";
 
    private TerritoryHoverStats() {
    }
@@ -47,52 +52,57 @@ public final class TerritoryHoverStats {
    }
 
    static List<TerritoryHoverStats.Row> rows(TerritoryInfo info, DefenseEstimate estimate) {
-      return rows(info, estimate, false);
-   }
-
-   private static List<TerritoryHoverStats.Row> rows(TerritoryInfo info, DefenseEstimate estimate, boolean compact) {
       if (info != null && estimate != null && estimate.ranged()) {
-         return ranged(info, estimate, compact);
+         return ranged(info, estimate);
       } else {
-         Map<TerritoryUpgrade, Integer> detected = estimate == null ? Map.of() : estimate.defenses();
-         boolean scenario = info != null && info.isHeadquarters() && detected.keySet().containsAll(CORE);
-         boolean inferred = !scenario && info != null && detected.keySet().containsAll(CORE);
-         Map<TerritoryUpgrade, Integer> levels = !scenario && !inferred ? Map.of() : detected;
+         Map<TerritoryUpgrade, Integer> levels = estimate == null ? Map.of() : estimate.defenses();
          TowerLinks links = info == null ? null : TerritoryUtils.towerLinks(info);
-         TerritoryCombatStats stats = !levels.isEmpty() && info != null && info.getGuildInfo() != null ? TerritoryUtils.estimateStats(levels, links) : null;
-         boolean lowConfidence = inferred && estimate.stats().stream().<String>map(ChatFormatting::stripFormatting).anyMatch("Low confidence"::equals);
-         boolean observed = inferred && estimate.stats().contains("Observed in guild management");
-         // Always compute deterministic fallback stats if estimate levels were unavailable (e.g. enemy territories with partial data).
-         if (stats == null && info != null) {
-            levels = org.pots.potsmod.util.DefenseEstimateUtils.solveSingleFromEvidence(
-               null, info, info.getAcquired(), System.currentTimeMillis(), TerritoryUtils.getResStorageLevel(info), TerritoryUtils.getEmeraldStorageLevel(info)
-            );
-            stats = TerritoryUtils.estimateStats(levels, links);
-            lowConfidence = true;
-            inferred = true;
+         boolean hasLevels = CORE.stream().anyMatch(levels::containsKey);
+         TerritoryCombatStats stats = hasLevels && info != null && info.getGuildInfo() != null
+            ? TerritoryUtils.estimateStats(levels, links) : null;
+         List<String> evidence = estimate == null ? List.of() : estimate.stats().stream()
+            .map(ChatFormatting::stripFormatting).toList();
+         String note;
+         if (stats == null) {
+            note = "Insufficient data · levels unknown";
+         } else if (evidence.contains("Observed in guild management")) {
+            note = "Guild management · observed";
+         } else if (info.isHeadquarters() && evidence.stream().noneMatch(n -> n.startsWith("Estimated from"))) {
+            note = "HQ preset · not observed";
+         } else if (evidence.contains("Estimated from tier")) {
+            note = "Estimated from tier";
+         } else {
+            note = evidence.contains("Low confidence") ? "Estimated from reserves · low confidence" : "Estimated from reserves";
          }
-         String note = observed
-            ? "Guild management · observed"
-            : (
-               scenario
-                  ? "HQ preset · not observed"
-                  : (inferred ? (lowConfidence ? "Reserve estimate · low confidence" : "Reserve estimate") : "Insufficient data · levels unknown")
-            );
-         ArrayList<TerritoryHoverStats.Row> result = new ArrayList<>(format(levels, stats, note, compact, lowConfidence));
+         ArrayList<TerritoryHoverStats.Row> result = new ArrayList<>(format(levels, stats, note));
          if (links != null) {
-            addLinks(result, links, compact);
+            addLinks(result, links, estimate);
          }
 
          return result;
       }
    }
 
-   private static void addLinks(List<TerritoryHoverStats.Row> rows, TowerLinks links, boolean compact) {
-      if (compact && links.hq()) {
-         rows.add(new TerritoryHoverStats.Row(links.label(), ChatFormatting.GRAY));
-         rows.add(new TerritoryHoverStats.Row(links.effect(), ChatFormatting.GRAY));
+   static void addLinks(List<Row> rows, TowerLinks links, DefenseEstimate estimate) {
+      StringBuilder label = new StringBuilder("conns ").append(links.direct());
+      if (links.hq()) label.append(" · ").append(links.withinThree()).append(" within 3");
+      if (!links.complete()) label.append(" · partial");
+      if (estimate != null) {
+         appendBonus(label, estimate, TerritoryUpgrade.TOWER_MULTI_ATTACKS, "Multi");
+         appendBonus(label, estimate, TerritoryUpgrade.TOWER_AURA, "Aura");
+         appendBonus(label, estimate, TerritoryUpgrade.TOWER_VOLLEY, "Volley");
+         appendBonus(label, estimate, TerritoryUpgrade.STRONGER_MINIONS, "Minions");
+      }
+      rows.add(new Row(label.toString(), ChatFormatting.GRAY));
+   }
+
+   private static void appendBonus(StringBuilder label, DefenseEstimate estimate, TerritoryUpgrade upgrade, String name) {
+      if (estimate.ranged()) {
+         StockEvidence.Bounds range = estimate.ranges().get(upgrade);
+         if (range != null && range.known() && range.min() > 0) label.append(", ").append(name).append(' ').append(digits(range));
       } else {
-         rows.add(new TerritoryHoverStats.Row(links.label() + " · " + links.effect(), ChatFormatting.GRAY));
+         Integer level = estimate.defenses().get(upgrade);
+         if (level != null && level > 0) label.append(", ").append(name).append(' ').append(level);
       }
    }
 
@@ -100,128 +110,64 @@ public final class TerritoryHoverStats {
       return b.min() == b.max() ? b.min() + "" : b.min() + "–" + b.max();
    }
 
-   private static String shortNum(double v) {
-      if (v >= 1.0E9) {
-         return String.format(Locale.ROOT, "%.1fB", v / 1.0E9);
-      } else if (v >= 1000000.0) {
-         return String.format(Locale.ROOT, "%.1fM", v / 1000000.0);
-      } else {
-         return v >= 1000.0 ? String.format(Locale.ROOT, "%.1fk", v / 1000.0) : String.format(Locale.ROOT, "%.0f", v);
-      }
-   }
-
    private static String interval(double lo, double hi) {
-      String a = shortNum(lo);
-      String b = shortNum(hi);
-      return a.equals(b) ? a : a + "–" + b;
+      String a = number(lo);
+      String b = number(hi);
+      return a.equals(b) ? a : a + " - " + b;
    }
 
-   private static List<TerritoryHoverStats.Row> ranged(TerritoryInfo info, DefenseEstimate e, boolean compact) {
+   static String dpsInterval(double low, double high) {
+      String a = dpsNumber(low);
+      String b = dpsNumber(high);
+      return a.equals(b) ? a : a + " - " + b;
+   }
+
+   private static String dpsNumber(double value) {
+      return Double.isFinite(value) && value >= 1_000_000.0
+         ? String.format(Locale.ROOT, "%.2fM", value / 1_000_000.0)
+         : number(value);
+   }
+
+   private static String preciseInterval(double lo, double hi, String format) {
+      String a = String.format(Locale.ROOT, format, lo);
+      String b = String.format(Locale.ROOT, format, hi);
+      return a.equals(b) ? a : a + " - " + b;
+   }
+
+   private static String rangedLevel(DefenseEstimate e, TerritoryUpgrade upgrade) {
+      StockEvidence.Bounds range = e.ranges().get(upgrade);
+      return range == null || !range.known() ? "?" : digits(range);
+   }
+
+   private static List<TerritoryHoverStats.Row> ranged(TerritoryInfo info, DefenseEstimate e) {
       EnumMap<TerritoryUpgrade, Integer> low = new EnumMap<>(TerritoryUpgrade.class);
       EnumMap<TerritoryUpgrade, Integer> high = new EnumMap<>(TerritoryUpgrade.class);
-      boolean partial = false;
-
       for (TerritoryUpgrade k : CORE) {
-         StockEvidence.Bounds r = e.ranges().get(k);
-         if (r != null && r.known()) {
-            low.put(k, r.min());
-            high.put(k, r.max());
-         } else {
-            partial = true;
+         StockEvidence.Bounds range = e.ranges().get(k);
+         if (range != null && range.known()) {
+            low.put(k, range.min());
+            high.put(k, range.max());
          }
       }
 
       TowerLinks links = TerritoryUtils.towerLinks(info);
       TerritoryCombatStats a = TerritoryUtils.estimateStats(low, links);
       TerritoryCombatStats b = TerritoryUtils.estimateStats(high, links);
+      boolean damage = low.containsKey(TerritoryUpgrade.DAMAGE);
+      boolean attack = low.containsKey(TerritoryUpgrade.ATTACK);
+      boolean health = low.containsKey(TerritoryUpgrade.HEALTH);
+      boolean defence = low.containsKey(TerritoryUpgrade.DEFENCE);
       ArrayList<TerritoryHoverStats.Row> rows = new ArrayList<>();
       rows.add(new TerritoryHoverStats.Row("Total Stats:", ChatFormatting.GOLD));
-      rows.add(new TerritoryHoverStats.Row(partial ? "Partial estimate · stocks" : "Est. ranges · from reserves", ChatFormatting.GRAY));
-      if (low.containsKey(TerritoryUpgrade.DAMAGE)) {
-         rows.add(
-            new TerritoryHoverStats.Row(
-               "(" + digits(e.ranges().get(TerritoryUpgrade.DAMAGE)) + ") Damage: " + interval(a.minDamage(), b.maxDamage()), ChatFormatting.WHITE
-            )
-         );
-      }
-
-      if (low.containsKey(TerritoryUpgrade.ATTACK)) {
-         if (low.containsKey(TerritoryUpgrade.DAMAGE)) {
-            rows.add(
-               new TerritoryHoverStats.Row(
-                  "(" + digits(e.ranges().get(TerritoryUpgrade.ATTACK)) + ") DPS: " + interval(a.averageDps(), b.averageDps()), ChatFormatting.WHITE
-               )
-            );
-         } else {
-            rows.add(
-               new TerritoryHoverStats.Row(
-                  "("
-                     + digits(e.ranges().get(TerritoryUpgrade.ATTACK))
-                     + ") Speed: "
-                     + String.format(Locale.ROOT, "%.1f–%.1fx", a.attackSpeed(), b.attackSpeed()),
-                  ChatFormatting.WHITE
-               )
-            );
-         }
-      }
-
-      if (low.containsKey(TerritoryUpgrade.HEALTH)) {
-         rows.add(
-            new TerritoryHoverStats.Row(
-               "(" + digits(e.ranges().get(TerritoryUpgrade.HEALTH)) + ") HP: " + interval(a.health(), b.health()), ChatFormatting.GOLD
-            )
-         );
-      }
-
-      if (low.containsKey(TerritoryUpgrade.DEFENCE)) {
-         if (low.containsKey(TerritoryUpgrade.HEALTH)) {
-            rows.add(
-               new TerritoryHoverStats.Row("(" + digits(e.ranges().get(TerritoryUpgrade.DEFENCE)) + ") EHP: " + interval(a.ehp(), b.ehp()), ChatFormatting.AQUA)
-            );
-         } else {
-            rows.add(
-               new TerritoryHoverStats.Row(
-                  "("
-                     + digits(e.ranges().get(TerritoryUpgrade.DEFENCE))
-                     + ") DEF: "
-                     + Math.round(a.defence() * 100.0)
-                     + "–"
-                     + Math.round(b.defence() * 100.0)
-                     + "%",
-                  ChatFormatting.AQUA
-               )
-            );
-         }
-      }
-
-      ArrayList<String> wide = new ArrayList<>();
-      String[] shortNames = new String[]{"dmg", "speed", "HP", "def"};
-
-      for (int i = 0; i < 4; i++) {
-         StockEvidence.Bounds r = e.ranges().get(CORE.get(i));
-         if (r != null && r.min() == 0 && r.max() == 11) {
-            wide.add(shortNames[i]);
-         }
-      }
-
-      if (!wide.isEmpty()) {
-         rows.add(new TerritoryHoverStats.Row("Stock can't narrow " + String.join("/", wide), ChatFormatting.GRAY));
-      }
-
-      if (partial) {
-         ArrayList<String> missing = new ArrayList<>();
-         String[] names = new String[]{"dmg", "speed", "HP", "def"};
-
-         for (int ix = 0; ix < 4; ix++) {
-            if (!low.containsKey(CORE.get(ix))) {
-               missing.add(names[ix]);
-            }
-         }
-
-         rows.add(new TerritoryHoverStats.Row("Unresolved: " + String.join(", ", missing), ChatFormatting.GRAY));
-      }
-
-      addLinks(rows, links, compact);
+      rows.add(new TerritoryHoverStats.Row(low.size() == CORE.size() ? "Estimated from reserves" : "Partial estimate from reserves", ChatFormatting.GRAY));
+      addValues(rows,
+         rangedLevel(e, TerritoryUpgrade.DAMAGE), damage ? interval(a.minDamage(), b.maxDamage()) : "—",
+         rangedLevel(e, TerritoryUpgrade.ATTACK), attack ? preciseInterval(a.attackSpeed(), b.attackSpeed(), "%.2f") : "—",
+         rangedLevel(e, TerritoryUpgrade.HEALTH), health ? interval(a.health(), b.health()) : "—",
+         rangedLevel(e, TerritoryUpgrade.DEFENCE), defence ? percentInterval(a.defence(), b.defence()) : "—",
+         health && defence ? interval(a.ehp(), b.ehp()) : "—",
+         damage && attack ? dpsInterval(a.minDps(), b.maxDps()) : "—");
+      addLinks(rows, links, e);
       return rows;
    }
 
@@ -229,98 +175,59 @@ public final class TerritoryHoverStats {
       ArrayList<String> result = new ArrayList<>();
       result.add("");
 
-      for (TerritoryHoverStats.Row row : rows(info, estimate, true)) {
-         result.add(row.color + row.text);
+      for (TerritoryHoverStats.Row row : rows(info, estimate)) {
+         result.add(row.text.isEmpty() ? "" : row.color + row.text);
       }
 
       result.add("");
-      result.add(ChatFormatting.GOLD + "Queue Time (Fastest)");
-      result.add(ChatFormatting.GRAY + Integer.toString(TerritoryUtils.getQueueTime(name)) + " min");
+      result.add(ChatFormatting.GOLD + "Fastest Queue (est.)");
+      result.add(ChatFormatting.GRAY + TerritoryUtils.getQueueEstimateLabel(name));
       return result;
    }
 
    static List<TerritoryHoverStats.Row> format(Map<TerritoryUpgrade, Integer> levels, TerritoryCombatStats stats, String note) {
-      return format(levels, stats, note, false, false);
-   }
-
-   private static List<TerritoryHoverStats.Row> format(Map<TerritoryUpgrade, Integer> levels, TerritoryCombatStats stats, String note, boolean compact, boolean approx) {
       ArrayList<TerritoryHoverStats.Row> result = new ArrayList<>();
       result.add(new TerritoryHoverStats.Row("Total Stats:", ChatFormatting.GOLD));
-      result.add(
-         new TerritoryHoverStats.Row(
-            compact
-               ? note.replace("Insufficient data · levels unknown", "Estimated from tier")
-                  .replace("Reserve estimate · low confidence", "Estimated from tier")
-               : note,
-            ChatFormatting.GRAY
-         )
-      );
-      String approxPrefix = approx ? "~" : "";
-      // Show a single Damage value (midpoint of min/max) with "~" prefix when estimated from uncertain data.
-      double singleDamage = stats == null ? 0.0 : (stats.minDamage() + stats.maxDamage()) * 0.5;
-      String damageText = stats == null ? "—" : approxPrefix + number(singleDamage);
-      String speed = stats == null ? "" : String.format(Locale.ROOT, "%.1fx", stats.attackSpeed());
-      result.add(
-         new TerritoryHoverStats.Row(
-            (compact ? "" : "Ⓑ ")
-               + "("
-               + level(levels, TerritoryUpgrade.DAMAGE)
-               + ") Damage: "
-               + damageText
-               + (!compact && !speed.isEmpty() ? " (" + speed + ")" : ""),
-            ChatFormatting.WHITE
-         )
-      );
-      if (compact && !speed.isEmpty()) {
-         result.add(new TerritoryHoverStats.Row("Attack speed: " + speed, ChatFormatting.GRAY));
-      }
-
-      result.add(
-         new TerritoryHoverStats.Row(
-            (compact ? "" : "Ⓑ ")
-               + "("
-               + level(levels, TerritoryUpgrade.ATTACK)
-               + ") "
-               + (compact ? "DPS: " : "Damage per Second: ")
-               + (stats == null ? "—" : approxPrefix + number(stats.averageDps())),
-            ChatFormatting.WHITE
-         )
-      );
-      String health = stats == null ? "—" : approxPrefix + number(stats.health()) + String.format(Locale.ROOT, " (%.1f%%)", stats.defence() * 100.0);
-      result.add(new TerritoryHoverStats.Row((compact ? "" : "Ⓒ ") + "(" + level(levels, TerritoryUpgrade.HEALTH) + ") Health: " + health, ChatFormatting.GOLD));
-      result.add(
-         new TerritoryHoverStats.Row(
-            (compact ? "" : "Ⓚ ")
-               + "("
-               + level(levels, TerritoryUpgrade.DEFENCE)
-               + ") "
-               + (compact ? "EHP: " : "Effective Health: ")
-               + (stats == null ? "—" : approxPrefix + number(stats.ehp())),
-            ChatFormatting.AQUA
-         )
-      );
-      ArrayList<String> bonuses = new ArrayList<>();
-      bonus(bonuses, levels, TerritoryUpgrade.TOWER_AURA, "Aura");
-      bonus(bonuses, levels, TerritoryUpgrade.TOWER_VOLLEY, "Volley");
-      bonus(bonuses, levels, TerritoryUpgrade.TOWER_MULTI_ATTACKS, "Multi");
-      bonus(bonuses, levels, TerritoryUpgrade.STRONGER_MINIONS, "Minions");
-      if (!bonuses.isEmpty()) {
-         result.add(new TerritoryHoverStats.Row(String.join(", ", bonuses), ChatFormatting.WHITE));
-      }
-
+      result.add(new TerritoryHoverStats.Row(note, ChatFormatting.GRAY));
+      boolean damage = stats != null && levels.containsKey(TerritoryUpgrade.DAMAGE);
+      boolean attack = stats != null && levels.containsKey(TerritoryUpgrade.ATTACK);
+      boolean health = stats != null && levels.containsKey(TerritoryUpgrade.HEALTH);
+      boolean defence = stats != null && levels.containsKey(TerritoryUpgrade.DEFENCE);
+      addValues(result,
+         level(levels, TerritoryUpgrade.DAMAGE), damage ? interval(stats.minDamage(), stats.maxDamage()) : "—",
+         level(levels, TerritoryUpgrade.ATTACK), attack ? String.format(Locale.ROOT, "%.2f", stats.attackSpeed()) : "—",
+         level(levels, TerritoryUpgrade.HEALTH), health ? number(stats.health()) : "—",
+         level(levels, TerritoryUpgrade.DEFENCE), defence ? percent(stats.defence()) : "—",
+         health && defence ? number(stats.ehp()) : "—",
+         damage && attack ? dpsInterval(stats.minDps(), stats.maxDps()) : "—");
       return result;
+   }
+
+   private static void addValues(List<Row> rows,
+         String damageLevel, String damage, String attackLevel, String speed,
+         String healthLevel, String health, String defenceLevel, String defence, String ehp, String dps) {
+      rows.add(new Row(ORE + "(" + damageLevel + ") Damage: " + damage, ChatFormatting.WHITE));
+      rows.add(new Row(CROP + "(" + attackLevel + ") Attack Speed: " + speed, ChatFormatting.WHITE));
+      rows.add(new Row(WOOD + "(" + healthLevel + ") Health: " + health, ChatFormatting.GOLD));
+      rows.add(new Row(FISH + "(" + defenceLevel + ") Defense: " + defence, ChatFormatting.AQUA));
+      rows.add(new Row("", ChatFormatting.GRAY));
+      rows.add(new Row(WOOD + "EHP: " + ehp, ChatFormatting.GOLD));
+      rows.add(new Row(ORE + "DPS: " + dps, ChatFormatting.WHITE));
+   }
+
+   private static String percent(double fraction) {
+      return String.format(Locale.ROOT, "%.1f", fraction * 100.0).replaceFirst("\\.0$", "") + "%";
+   }
+
+   private static String percentInterval(double low, double high) {
+      String a = percent(low);
+      String b = percent(high);
+      return a.equals(b) ? a : a + " - " + b;
    }
 
    private static String level(Map<TerritoryUpgrade, Integer> levels, TerritoryUpgrade key) {
       Integer value = levels.get(key);
       return value == null ? "?" : value.toString();
-   }
-
-   private static void bonus(List<String> labels, Map<TerritoryUpgrade, Integer> levels, TerritoryUpgrade key, String name) {
-      int n = levels.getOrDefault(key, 0);
-      if (n > 0) {
-         labels.add(name + " " + n);
-      }
    }
 
    static String number(double value) {

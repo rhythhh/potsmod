@@ -10,14 +10,16 @@ import org.pots.potsmod.models.events.BossBarNameEvent;
 
 public class WarTowerEHPFeature extends Feature {
    private static final Pattern TOWER_PATTERN = Pattern.compile(
-      "§3\\[([A-Za-z]{3,4})] §b([A-Za-z ]*)§7 - §4❤ ([0-9]+)§7 \\(§6([0-9.]+)%§7\\) - §c☠ ([0-9]+)-([0-9]+)§7 \\(§b([0-9]\\.[0-9]*)x§7\\)"
+      "§3\\[([A-Za-z]{3,4})] §b([\\p{L}\\p{M}0-9 '’\\-]+)§7 - §4❤ ([0-9]+)§7 \\(§6([0-9]+(?:\\.[0-9]+)?)%§7\\) - §c☠ ([0-9]+)-([0-9]+)§7 \\(§b([0-9]\\.[0-9]*)x§7\\)"
    );
 
    private Component replaceEHP(Component text) {
       Matcher matcher = TOWER_PATTERN.matcher(text.getString());
       if (!matcher.matches()) {
          return text;
-      } else {
+      }
+
+      try {
          String tag = matcher.group(1);
          String name = matcher.group(2);
          int health = Integer.parseInt(matcher.group(3));
@@ -25,7 +27,10 @@ public class WarTowerEHPFeature extends Feature {
          int lowDamage = Integer.parseInt(matcher.group(5));
          int highDamage = Integer.parseInt(matcher.group(6));
          double attackSpeed = Double.parseDouble(matcher.group(7));
-         int effectiveHealth = (int)((double)health / (1.0 - defencePercent / 100.0));
+         if (defencePercent >= 100.0 || !Double.isFinite(attackSpeed)) {
+            return text;
+         }
+         long effectiveHealth = (long)((double)health / (1.0 - defencePercent / 100.0));
          return Component.nullToEmpty(
             "§3["
                + tag
@@ -43,6 +48,8 @@ public class WarTowerEHPFeature extends Feature {
                + attackSpeed
                + "x§7)"
          );
+      } catch (NumberFormatException ignored) {
+         return text;
       }
    }
 

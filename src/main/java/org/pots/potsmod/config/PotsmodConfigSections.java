@@ -17,6 +17,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.ConfirmScreen;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
+import org.pots.potsmod.config.choices.MapHighlightMode;
 import org.pots.potsmod.config.choices.RadianceOverlayMode;
 import org.pots.potsmod.config.choices.ServerRegionChoice;
 import org.pots.potsmod.config.choices.SettingCategory;
@@ -50,7 +51,7 @@ final class PotsmodConfigSections {
    }
 
    private static SettingSection withReset(SettingSection section) {
-      if (!Set.of("client", "guild_bridge", "social_tools", "player_size", "chat_encryption", "defense_color_overlay", "custom_guild_chat_role", "auto_stream")
+      if (!Set.of("client", "social_tools", "player_size", "chat_encryption", "defense_color_overlay", "custom_guild_chat_role", "auto_stream")
             .contains(section.id())
          && !section.settings().stream().noneMatch(DEFAULTS::containsKey)) {
          ArrayList<ConfigSetting<?>> rows = new ArrayList<>(section.settings());
@@ -115,8 +116,30 @@ final class PotsmodConfigSections {
          SettingCategory.GENERAL,
          PotsmodConfigSections::clientSection,
          PotsmodConfigSections::guiSection,
+         PotsmodConfigSections::classAtlasSection,
          PotsmodConfigSections::viewModelSection,
          PotsmodConfigSections::inventoryCalculatorSection
+      );
+   }
+
+   private static SettingSection classAtlasSection(SettingCategory category) {
+      return featureSection(
+         "class_atlas",
+         "Character Atlas",
+         "Off by default. Enable to use the custom /class menu and adjust its behavior below.",
+         category,
+         PotsmodConfigData::isClassAtlasEnabled,
+         PotsmodConfigData::setClassAtlasEnabled,
+         List.of(
+            bool("class_atlas_playtime_order", "Playtime order", "Put your most-played characters first. Off uses the server's slot order.",
+                  PotsmodConfigData::isClassAtlasPlaytimeOrder, PotsmodConfigData::setClassAtlasPlaytimeOrder),
+            bool("class_atlas_motion", "Island motion", "Gently float islands and animate your active character's wave.",
+                  PotsmodConfigData::isClassAtlasMotion, PotsmodConfigData::setClassAtlasMotion),
+            bool("class_atlas_particles", "Falling particles", "Show tiny seeds and stardust below floating islands when motion is enabled.",
+                  PotsmodConfigData::isClassAtlasParticles, PotsmodConfigData::setClassAtlasParticles),
+            bool("class_atlas_hover_growth", "Hover growth", "Let an island grow while the pointer is over it.",
+                  PotsmodConfigData::isClassAtlasHoverGrowth, PotsmodConfigData::setClassAtlasHoverGrowth)
+         )
       );
    }
 
@@ -141,7 +164,6 @@ final class PotsmodConfigSections {
       return categorySections(
          SettingCategory.SOCIAL,
          PotsmodConfigSections::chatEncryptionSection,
-         PotsmodConfigSections::guildBridgeSection,
          PotsmodConfigSections::socialToolsSection,
          PotsmodConfigSections::autoStreamSection,
          PotsmodConfigSections::shoutFilterSection,
@@ -224,81 +246,6 @@ final class PotsmodConfigSections {
       );
    }
 
-   private static SettingSection guildBridgeSection(SettingCategory category) {
-      return SettingSection.standard(
-         "guild_bridge",
-         "Discord bridge",
-         "Choose what this client sends and shows. Guild and server permissions still apply.",
-         category,
-         null,
-         null,
-         List.of(
-            bool(
-               "outgoing_master",
-               "Allow outgoing events",
-               "Master switch for this client's outgoing chat, bank and economy events. This does not grant guild or backend access.",
-               PotsmodConfigData::isGuildWebhooksFeatureEnabled,
-               (cfg, v) -> {
-                  cfg.setGuildWebhooksFeatureEnabled(v);
-                  PotsmodConfig.applyFeatureStates();
-               }
-            ),
-            bool(
-               "outbound",
-               "Send guild chat",
-               "Let this client relay verified guild messages. Other players may relay them independently.",
-               PotsmodConfigData::isGuildChatOutbound,
-               PotsmodConfigData::setGuildChatOutbound
-            ),
-            bool(
-               "inbound",
-               "Receive Discord chat",
-               "Show new Discord messages in game. Messages while paused are skipped.",
-               PotsmodConfigData::isDiscordChatInbound,
-               (cfg, v) -> {
-                  cfg.setDiscordChatInbound(v);
-                  BackendManager.discardLocalChatWindow();
-               }
-            ),
-            bool(
-               "item_images",
-               "Send linked item pictures",
-               "Include an in-game tooltip picture with an eligible outgoing message.",
-               PotsmodConfigData::isRelayItemImages,
-               PotsmodConfigData::setRelayItemImages
-            ),
-            bool(
-               "images",
-               "Show image previews",
-               "When off, show the original link and do not load new chat images.",
-               PotsmodConfigData::isInlineImagePreviews,
-               PotsmodConfigData::setInlineImagePreviews
-            ),
-            bool(
-               "animation",
-               "Animate preview images",
-               "When off, display the first frame of an image.",
-               PotsmodConfigData::isAnimatedChatImages,
-               PotsmodConfigData::setAnimatedChatImages
-            ),
-            bool(
-               "guild_bank",
-               "Send guild bank notices",
-               "Allow guild-bank events from this client under existing server access rules.",
-               PotsmodConfigData::isGuildBankWebhookEnabled,
-               PotsmodConfigData::setGuildBankWebhookEnabled
-            ),
-            bool(
-               "economy",
-               "Send economy notices",
-               "Allow economy events from this client under existing server access rules.",
-               PotsmodConfigData::isEconomyWebhookEnabled,
-               PotsmodConfigData::setEconomyWebhookEnabled
-            )
-         )
-      );
-   }
-
    private static SettingSection socialToolsSection(SettingCategory category) {
       return SettingSection.standard(
          "social_tools",
@@ -372,10 +319,25 @@ final class PotsmodConfigSections {
             ),
             bool(
                "links",
-               "Show connections and externals",
-               "Highlight linked territories when one is selected.",
+               "Allow connection highlights",
+               "Enable connection and external overlays. On the revamped map, the top-left Highlights button cycles overlays.",
                PotsmodConfigData::isMapLinkHighlights,
                PotsmodConfigData::setMapLinkHighlights
+            ),
+            choice(
+               "revamped_map_click_highlight", "On territory click",
+               "Revamped map only. Territory only is the default; use the top-left Highlights button for linked tiles.",
+               PotsmodConfigData::getRevampedMapClickHighlight, PotsmodConfigData::setRevampedMapClickHighlight, MapHighlightMode.class
+            ),
+            bool(
+               "revamped_map_retain_highlight", "Keep highlight mode on selection",
+               "Keep the mode chosen with the map button when selecting a different territory.",
+               PotsmodConfigData::isRevampedMapRetainHighlightMode, PotsmodConfigData::setRevampedMapRetainHighlightMode
+            ),
+            integer(
+               "revamped_map_highlight_opacity", "Linked tile fill opacity",
+               "Revamped map only. Set to 0 for outlines with no colored fill.",
+               0, 100, PotsmodConfigData::getRevampedMapHighlightOpacity, PotsmodConfigData::setRevampedMapHighlightOpacity
             ),
             bool(
                "hover_level",

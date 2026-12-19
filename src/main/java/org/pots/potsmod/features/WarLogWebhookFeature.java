@@ -34,6 +34,7 @@ import net.minecraft.world.scores.PlayerScoreEntry;
 import net.minecraft.world.scores.PlayerTeam;
 import net.minecraft.world.scores.Scoreboard;
 import org.pots.potsmod.PotsmodClient;
+import org.pots.potsmod.chat.GuildChatPrivacy;
 import org.pots.potsmod.config.PotsmodConfig;
 import org.pots.potsmod.managers.TerritoryBaseManager;
 import org.pots.potsmod.mixin.wynntils.TerritoryModelAccessor;
@@ -124,7 +125,7 @@ public class WarLogWebhookFeature extends Feature {
    }
 
    private void onMessage(Component message) {
-      if (this.isEnabled() && message != null) {
+      if (this.isEnabled() && !GuildChatPrivacy.isPrivateComponent(message)) {
          String raw = ChatFormatting.stripFormatting(message.getString());
          if (raw != null && !raw.isBlank()) {
             Matcher capMatcher = CAPTURE_LINE.matcher(raw);

@@ -8,7 +8,6 @@ import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
-import java.time.Instant;
 import java.util.Base64;
 import java.util.Locale;
 import java.util.Map;
@@ -23,9 +22,10 @@ import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.network.chat.Component;
 import org.pots.potsmod.PotsmodClient;
 import org.pots.potsmod.chat.CapturedMessage;
+import org.pots.potsmod.chat.ChatText;
+import org.pots.potsmod.chat.GuildChatPrivacy;
 import org.pots.potsmod.chat.GuildRelayParser;
 import org.pots.potsmod.config.PotsmodConfig;
-import org.pots.potsmod.config.PotsmodConfigData;
 import org.pots.potsmod.managers.BackendManager;
 import org.pots.potsmod.managers.FeatureManager;
 import org.pots.potsmod.managers.RankManager;
@@ -45,7 +45,7 @@ public class GuildWebhookFeature extends Feature {
    );
    private static final Pattern QUANTITY_PATTERN = Pattern.compile("^(?:(\\d+)x\\s+)?(.+)$");
    private static final Pattern CHARGES_PATTERN = Pattern.compile("^(.*?)(?:\\s+\\[([^\\]]+)\\])?$");
-   private static final Pattern REWARD_PATTERN = Pattern.compile("^([^:]{1,64}?)\\s+rewarded\\s+(.+?)\\s+to\\s+(.+?)(?:\\s+from Guild Rewards)?$", 2);
+   private static final Pattern REWARD_PATTERN = Pattern.compile("^([^:]{1,64}?)\\s+rewarded\\s+(.+?)\\s+to\\s+(.+?)\\s+from Guild Rewards$", 2);
    private static final Pattern ECONOMY_PATTERN = Pattern.compile(
       "^(?:[^:]{1,64} changed \\d+ (?:upgrades|bonuses) on .+|[^:]{1,64} changed the (?:global )?(?:ally )?tax(?: of .+)? to \\d+%|[^:]{1,64} changed (?:the global style|the style of .+) to (?:fastest|cheapest)|[^:]{1,64} changed (?:the global borders|the borders of .+) to (?:open|close)|[^:]{1,64} set the guild headquarters to .+|[^:]{1,64} set .+ (?:bonus|upgrade) to level \\d+ on .+|[^:]{1,64} removed .+ (?:bonus|upgrade) from .+|[^:]{1,64} applied the loadout(?:\\s+|:).+ on .+|Territory .+ (?:is using|is producing) more resources than it can store[!.]?|Territory .+ production has stabil(?:ised|ized)[.!]?)$",
       2
@@ -86,16 +86,20 @@ public class GuildWebhookFeature extends Feature {
    }
 
    private void handleRawPacket(Component comp) {
+      if (GuildChatPrivacy.isPrivateComponent(comp)) return;
       String raw = comp.getString();
-      if (!raw.isBlank() && !ChatEncryptionFeature.isEncryptedMessage(raw)) {
-         Optional<CapturedMessage> parsed = GuildRelayParser.parse(comp);
+      if (!raw.isBlank()) {
+         Optional<GuildRelayParser.VerifiedMessage> parsed = GuildRelayParser.parse(comp);
          if (parsed.isPresent()) {
-            CapturedMessage msg = parsed.get();
-            if (PotsmodConfig.getData().permitsLocalRelay("guild_chat") && !ChatEncryptionFeature.isEncryptedMessage(msg.message())) {
-               this.dispatchGuildChat(msg, comp);
+            GuildRelayParser.VerifiedMessage verified = parsed.get();
+            CapturedMessage msg = verified.message();
+            if (PotsmodConfig.getData().permitsLocalRelay("guild_chat") && !GuildChatPrivacy.hasPrivateWireText(msg.message())) {
+               this.dispatchGuildChat(verified, comp);
             }
-         } else {
-            String normalized = normalize(raw);
+         } else if (!GuildRelayParser.hasGuildHeader(raw)) {
+            String eventLine = ChatText.unwrapWynncraftSoftWraps(raw);
+            if (eventLine.indexOf('\n') >= 0 || eventLine.indexOf('\r') >= 0) return;
+            String normalized = normalize(eventLine);
             if (!normalized.isEmpty()) {
                if (!PotsmodConfig.getData().isGuildBankWebhookEnabled() || !this.checkGuildBankMessage(normalized, comp)) {
                   if (PotsmodConfig.getData().isEconomyWebhookEnabled()) {
@@ -149,7 +153,8 @@ public class GuildWebhookFeature extends Feature {
       }
    }
 
-   private void dispatchGuildChat(CapturedMessage msg, Component rawComp) {
+   private void dispatchGuildChat(GuildRelayParser.VerifiedMessage verified, Component rawComp) {
+      CapturedMessage msg = verified.message();
       String session = BackendManager.getSessionToken();
       String guild = BackendManager.getGuildName();
       LocalPlayer player = Minecraft.getInstance().player;
@@ -175,6 +180,15 @@ public class GuildWebhookFeature extends Feature {
          String formattedSender = rankPrefix + namePart;
          JsonObject backendEvent = new JsonObject();
          backendEvent.addProperty("type", "guild_chat");
+         // Set only here, after the original server packet and parsed body have passed.
+         backendEvent.addProperty("chatRelayOrigin", GuildRelayParser.PUBLIC_PLAYER_ORIGIN);
+         JsonObject provenance = new JsonObject();
+         provenance.addProperty("channel", "guild");
+         provenance.addProperty("authorKind", "player");
+         provenance.addProperty("source", "wynncraft-system-chat");
+         provenance.addProperty("identity", verified.identity());
+         provenance.addProperty("author", realPlayer);
+         backendEvent.add("chatProvenance", provenance);
          backendEvent.addProperty("sessionToken", session);
          if (realPlayer.equalsIgnoreCase(player.getGameProfile().name())) {
             backendEvent.addProperty("isOwn", true);
@@ -239,8 +253,6 @@ public class GuildWebhookFeature extends Feature {
    }
 
    private boolean checkGuildBankMessage(String text, Component comp) {
-      PotsmodConfigData config = PotsmodConfig.getData();
-      String webhookUrl = config.getGuildBankWebhookUrl();
       if (text.contains("Guild Bank") && (text.contains("deposited") || text.contains("withdrew"))) {
          Matcher matcher = BANK_PATTERN.matcher(text);
          if (matcher.matches()) {
@@ -276,49 +288,12 @@ public class GuildWebhookFeature extends Feature {
 
             boolean isDeposit = "deposited".equalsIgnoreCase(action);
             String realPlayer = PlayerResolver.resolveRealName(comp, rawPlayer);
-            String title = isDeposit ? "\ud83d\udce5 Guild Bank Deposit" : "\ud83d\udce4 Guild Bank Withdrawal";
-            int color = isDeposit ? 3066993 : 15158332;
-            JsonObject directPayload = new JsonObject();
-            directPayload.addProperty("username", realPlayer);
-            directPayload.addProperty("avatar_url", "https://visage.surgeplay.com/face/128/" + realPlayer);
-            JsonArray embeds = new JsonArray();
-            JsonObject embed = new JsonObject();
-            embed.addProperty("title", title);
-            embed.addProperty(
-               "description",
-               "**"
-                  + realPlayer
-                  + "** "
-                  + action
-                  + " **"
-                  + quantity
-                  + "x "
-                  + itemName
-                  + "** "
-                  + (charges != null ? "`[" + charges + "]` " : "")
-                  + (isDeposit ? "to" : "from")
-                  + " the Guild Bank `("
-                  + accessTier
-                  + ")`"
-            );
-            embed.addProperty("color", color);
-            embed.addProperty("timestamp", Instant.now().toString());
-            JsonObject author = new JsonObject();
-            author.addProperty("name", realPlayer);
-            author.addProperty("icon_url", "https://visage.surgeplay.com/bust/128/" + realPlayer);
-            embed.add("author", author);
+            if (realPlayer == null || !ChatText.IGN.matcher(realPlayer).matches()) return false;
             JsonArray fields = new JsonArray();
             fields.add(createField("Player", realPlayer, true));
             fields.add(createField("Action", isDeposit ? "Deposit" : "Withdrawal", true));
             fields.add(createField("Item", quantity + "x " + itemName + (charges != null ? " [" + charges + "]" : ""), true));
             fields.add(createField("Access Tier", accessTier, true));
-            embed.add("fields", fields);
-            JsonObject footer = new JsonObject();
-            footer.addProperty("text", "Wynncraft Guild Logger");
-            footer.addProperty("icon_url", "https://visage.surgeplay.com/face/64/Steve");
-            embed.add("footer", footer);
-            embeds.add(embed);
-            directPayload.add("embeds", embeds);
             JsonObject backendEvent = new JsonObject();
             backendEvent.addProperty("type", isDeposit ? "bank_deposit" : "bank_withdraw");
             populateSecurityMetadata(backendEvent, realPlayer, rawPlayer);
@@ -334,7 +309,7 @@ public class GuildWebhookFeature extends Feature {
             backendEvent.addProperty("accessTier", accessTier);
             backendEvent.addProperty("text", text);
             backendEvent.add("fields", fields);
-            this.dispatchWebhook(backendEvent, webhookUrl, directPayload);
+            this.dispatchWebhook(backendEvent);
             return true;
          }
       }
@@ -349,30 +324,11 @@ public class GuildWebhookFeature extends Feature {
             return true;
          } else {
             String realPlayer = PlayerResolver.resolveRealName(comp, actor);
-            JsonObject directPayload = new JsonObject();
-            directPayload.addProperty("username", realPlayer);
-            directPayload.addProperty("avatar_url", "https://visage.surgeplay.com/face/128/" + realPlayer);
-            JsonArray embeds = new JsonArray();
-            JsonObject embed = new JsonObject();
-            embed.addProperty("title", "\ud83c\udf81 Guild Reward Claimed");
-            embed.addProperty("description", "**" + realPlayer + "** rewarded **" + reward + "** to **" + recipient + "** from Guild Rewards");
-            embed.addProperty("color", 10181046);
-            embed.addProperty("timestamp", Instant.now().toString());
-            JsonObject author = new JsonObject();
-            author.addProperty("name", realPlayer);
-            author.addProperty("icon_url", "https://visage.surgeplay.com/bust/128/" + realPlayer);
-            embed.add("author", author);
+            if (realPlayer == null || !ChatText.IGN.matcher(realPlayer).matches()) return false;
             JsonArray fields = new JsonArray();
             fields.add(createField("Dispenser", realPlayer, true));
             fields.add(createField("Recipient", recipient, true));
             fields.add(createField("Reward", reward, true));
-            embed.add("fields", fields);
-            JsonObject footer = new JsonObject();
-            footer.addProperty("text", "Wynncraft Guild Logger");
-            footer.addProperty("icon_url", "https://visage.surgeplay.com/face/64/Steve");
-            embed.add("footer", footer);
-            embeds.add(embed);
-            directPayload.add("embeds", embeds);
             JsonObject backendEvent = new JsonObject();
             backendEvent.addProperty("type", "bank_reward");
             populateSecurityMetadata(backendEvent, realPlayer, actor);
@@ -383,7 +339,7 @@ public class GuildWebhookFeature extends Feature {
             backendEvent.addProperty("recipient", recipient);
             backendEvent.addProperty("text", text);
             backendEvent.add("fields", fields);
-            this.dispatchWebhook(backendEvent, webhookUrl, directPayload);
+            this.dispatchWebhook(backendEvent);
             return true;
          }
       } else {
@@ -392,8 +348,6 @@ public class GuildWebhookFeature extends Feature {
    }
 
    private boolean checkEconomyMessage(String text, Component comp) {
-      PotsmodConfigData config = PotsmodConfig.getData();
-      String webhookUrl = config.getEconomyWebhookUrl();
       if (!ECONOMY_PATTERN.matcher(text).matches()) {
          return false;
       } else {
@@ -523,27 +477,9 @@ public class GuildWebhookFeature extends Feature {
                fields.add(createField("Event", text, false));
             }
 
-            String realPlayer = PlayerResolver.resolveRealName(comp, actor);
-            JsonObject directPayload = new JsonObject();
-            directPayload.addProperty("username", realPlayer);
-            directPayload.addProperty("avatar_url", "https://visage.surgeplay.com/face/128/" + realPlayer);
-            JsonArray embeds = new JsonArray();
-            JsonObject embed = new JsonObject();
-            embed.addProperty("title", title);
-            embed.addProperty("description", text);
-            embed.addProperty("color", color);
-            embed.addProperty("timestamp", Instant.now().toString());
-            JsonObject authorObj = new JsonObject();
-            authorObj.addProperty("name", realPlayer);
-            authorObj.addProperty("icon_url", "https://visage.surgeplay.com/bust/128/" + realPlayer);
-            embed.add("author", authorObj);
-            embed.add("fields", fields);
-            JsonObject footer = new JsonObject();
-            footer.addProperty("text", "Wynncraft Guild Logger");
-            footer.addProperty("icon_url", "https://visage.surgeplay.com/face/64/Steve");
-            embed.add("footer", footer);
-            embeds.add(embed);
-            directPayload.add("embeds", embeds);
+            boolean capacityNotice = "eco_capacity".equals(subType) || "eco_stabilized".equals(subType);
+            String realPlayer = capacityNotice ? null : PlayerResolver.resolveRealName(comp, actor);
+            if (!capacityNotice && (realPlayer == null || !ChatText.IGN.matcher(realPlayer).matches())) return false;
             JsonObject backendEvent = new JsonObject();
             backendEvent.addProperty("type", "eco");
             backendEvent.addProperty("subType", subType);
@@ -574,7 +510,7 @@ public class GuildWebhookFeature extends Feature {
             backendEvent.addProperty("eventTitle", title);
             backendEvent.addProperty("eventColor", String.format("#%06X", 16777215 & color));
             backendEvent.add("fields", fields);
-            this.dispatchWebhook(backendEvent, webhookUrl, directPayload);
+            this.dispatchWebhook(backendEvent);
             return true;
          }
       }
@@ -588,28 +524,14 @@ public class GuildWebhookFeature extends Feature {
       return f;
    }
 
-   private void dispatchWebhook(JsonObject backendEvent, String fallbackWebhookUrl, JsonObject directPayload) {
-      ASYNC_POOL.submit(
-         () -> {
-            PotsmodConfigData prefs = PotsmodConfig.getData();
-            String type = backendEvent.get("type").getAsString();
-            if (prefs.permitsLocalRelay(type)) {
-               int status = postToBackend(BACKEND_EVENT_URL, backendEvent.toString(), BackendManager.getSessionToken());
-               if (status != 401 && status != 403) {
-                  if ((status < 200 || status >= 300)
-                     && PotsmodConfig.getData().permitsLocalRelay(type)
-                     && fallbackWebhookUrl != null
-                     && !fallbackWebhookUrl.isBlank()) {
-                     try {
-                        postHttp(fallbackWebhookUrl, directPayload.toString());
-                     } catch (Exception var7) {
-                        PotsmodClient.LOGGER.error("Fallback webhook post failed", var7);
-                     }
-                  }
-               }
-            }
-         }
-      );
+   private void dispatchWebhook(JsonObject backendEvent) {
+      String session = BackendManager.getSessionToken();
+      if (session == null || session.isBlank() || !BackendManager.isGuildMember()) return;
+      ASYNC_POOL.submit(() -> {
+         String type = backendEvent.get("type").getAsString();
+         if (PotsmodConfig.getData().permitsLocalRelay(type) && session.equals(BackendManager.getSessionToken())
+            && BackendManager.isGuildMember()) postToBackend(BACKEND_EVENT_URL, backendEvent.toString(), session);
+      });
    }
 
    private static int postToBackend(String endpoint, String json, String token) {
@@ -653,23 +575,4 @@ public class GuildWebhookFeature extends Feature {
       return code;
    }
 
-   private static void postHttp(String urlStr, String json) throws Exception {
-      HttpURLConnection conn = (HttpURLConnection)URI.create(urlStr).toURL().openConnection();
-      conn.setRequestMethod("POST");
-      conn.setRequestProperty("Content-Type", "application/json");
-      conn.setRequestProperty("User-Agent", "r-MinecraftClient");
-      conn.setConnectTimeout(6000);
-      conn.setReadTimeout(6000);
-      conn.setDoOutput(true);
-      byte[] bytes = json.getBytes(StandardCharsets.UTF_8);
-
-      try (OutputStream os = conn.getOutputStream()) {
-         os.write(bytes);
-      }
-
-      int respCode = conn.getResponseCode();
-      if (respCode < 200 || respCode >= 300) {
-         PotsmodClient.LOGGER.warn("Discord webhook returned response code {}", respCode);
-      }
-   }
 }

@@ -532,8 +532,7 @@ public final class BackendManager {
 
    private static boolean canReceiveChat(Minecraft mc) {
       UUID owner = chatSessionOwner;
-      return PotsmodConfig.getData().isDiscordChatInbound()
-         && owner != null
+      return owner != null
          && sessionToken != null
          && !sessionToken.isEmpty()
          && mc.level != null
@@ -549,10 +548,6 @@ public final class BackendManager {
       ClientPlayConnectionEvents.DISCONNECT.register((Disconnect)(handler, client) -> activeChat = null);
       ClientTickEvents.END_CLIENT_TICK.register(BackendManager::bindChat);
       SCHEDULER.scheduleWithFixedDelay(BackendManager::pollChat, 1L, 1L, TimeUnit.SECONDS);
-   }
-
-   public static void discardLocalChatWindow() {
-      activeChat = null;
    }
 
    private static void bindChat(Minecraft mc) {

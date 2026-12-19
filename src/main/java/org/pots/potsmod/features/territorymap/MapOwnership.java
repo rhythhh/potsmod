@@ -24,12 +24,21 @@ public final class MapOwnership {
    private static final long SKEW_MS = 30000L;
    private static final Map<String, MapOwnership.Cell> cells = new HashMap<>();
 
+   private static long captureRevision;
+
+   static long captureRevision() { return captureRevision; }
+
+   private static void reset() {
+      cells.clear();
+      captureRevision++;
+   }
+
    private MapOwnership() {
    }
 
    public static void registerSessionReset() {
-      ClientPlayConnectionEvents.JOIN.register((Join)(handler, sender, client) -> cells.clear());
-      ClientPlayConnectionEvents.DISCONNECT.register((Disconnect)(handler, client) -> cells.clear());
+      ClientPlayConnectionEvents.JOIN.register((Join)(handler, sender, client) -> reset());
+      ClientPlayConnectionEvents.DISCONNECT.register((Disconnect)(handler, client) -> reset());
    }
 
    private static String key(String territory) {
@@ -64,6 +73,7 @@ public final class MapOwnership {
          String name = key(territory);
          MapOwnership.Cell c = cells.computeIfAbsent(name, n -> new MapOwnership.Cell());
          if (c.pending == null || !sameTag(c.pending.owner.tag(), prefix)) {
+            captureRevision++;
             Instant wall = Instant.now();
             TerritoryInfo api = Models.Territory.getApiTerritoryInfo(territory);
             TerritoryInfo newest = newer(api, supplemental(territory));

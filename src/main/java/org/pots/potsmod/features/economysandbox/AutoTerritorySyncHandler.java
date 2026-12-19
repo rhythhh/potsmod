@@ -1,21 +1,18 @@
 package org.pots.potsmod.features.economysandbox;
 
 import com.wynntils.core.WynntilsMod;
-import com.wynntils.core.components.Models;
 import com.wynntils.handlers.wrappedscreen.event.WrappedScreenOpenEvent;
 import com.wynntils.mc.event.ContainerClickEvent;
-import com.wynntils.models.territories.TerritoryInfo;
 import com.wynntils.screens.territorymanagement.TerritoryManagementScreen;
+import com.wynntils.utils.wynn.ContainerUtils;
 import java.io.IOException;
 import java.util.Arrays;
 import java.util.BitSet;
 import java.util.Collection;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.Set;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents.EndTick;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
@@ -27,7 +24,6 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.game.ClientboundContainerSetContentPacket;
 import net.minecraft.network.protocol.game.ClientboundContainerSetSlotPacket;
 import net.minecraft.world.inventory.ChestMenu;
-import net.minecraft.world.inventory.ClickType;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -35,8 +31,6 @@ import net.minecraft.world.level.block.StainedGlassPaneBlock;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
 import org.pots.potsmod.PotsmodClient;
-import org.pots.potsmod.features.TerritoryApiFeature;
-import org.pots.potsmod.managers.FeatureManager;
 import org.pots.potsmod.managers.RankManager;
 
 public final class AutoTerritorySyncHandler {
@@ -111,12 +105,9 @@ public final class AutoTerritorySyncHandler {
    }
 
    private boolean matchGuild(String name) {
-      if (name.isEmpty()) {
-         return false;
-      } else {
-         String model = Models.Guild.getGuildName();
-         return (model == null || model.isBlank() || name.equalsIgnoreCase(model)) && (this.guild == null || name.equalsIgnoreCase(this.guild));
-      }
+      // The server's response to /gu manage is current. Wynntils' profile may
+      // still describe the previous guild after a login, reset, or guild switch.
+      return !name.isEmpty() && (this.guild == null || name.equalsIgnoreCase(this.guild));
    }
 
    @SubscribeEvent(
@@ -126,7 +117,7 @@ public final class AutoTerritorySyncHandler {
       if (active == this
          && e.getWrappedScreenClass() == TerritoryManagementScreen.class
          && Minecraft.getInstance().screen instanceof AbstractContainerScreen<?> s
-         && this.haveManage
+         && this.haveManage && this.clicked
          && this.matchGuild(ImportPages.guild(text(s.getTitle()), "Territories"))) {
          e.setOpenScreen(false);
       }
@@ -145,7 +136,7 @@ public final class AutoTerritorySyncHandler {
          String listGuild = ImportPages.guild(title, "Territories");
          boolean isList = !listGuild.isEmpty();
          if (isList
-            ? this.haveManage && this.matchGuild(listGuild) && menu.getRowCount() == 5
+            ? this.haveManage && this.clicked && this.matchGuild(listGuild) && menu.getRowCount() == 5
             : this.matchGuild(manageGuild) && menu.getRowCount() * 9 > 14 && !this.list) {
             if (this.window != menu) {
                if (this.list && !this.wantedNewPage || this.haveManage && !isList && this.window != null) {
@@ -172,10 +163,11 @@ public final class AutoTerritorySyncHandler {
    }
 
    private void resetWitness(boolean forget) {
-      this.full = this.received = false;
+      this.received = false;
       this.fresh.clear();
       this.quiet = 0;
       if (forget) {
+         this.full = false;
          Arrays.fill(this.packet, ItemStack.EMPTY);
       }
    }
@@ -226,10 +218,6 @@ public final class AutoTerritorySyncHandler {
                this.observePaper(e.getItem());
             }
          } else if (i >= 0 && i < 45 && pageSlot(i)) {
-            if (!ItemStack.matches(this.packet[i], e.getItem())) {
-               this.full = false;
-            }
-
             this.packet[i] = e.getItem().copy();
             this.fresh.set(i);
             this.received = true;
@@ -251,7 +239,7 @@ public final class AutoTerritorySyncHandler {
    @SubscribeEvent
    public void manual(ContainerClickEvent e) {
       Minecraft mc = Minecraft.getInstance();
-      if (this.bind(mc) && !this.list && e.getContainerMenu() == this.window && e.getSlotNum() == 14 && territoryPaper(e.getItemStack())) {
+      if (this.bind(mc) && !this.list && e.getContainerMenu() == this.window && e.getSlotNum() == ImportPages.PAPER && territoryPaper(e.getItemStack())) {
          this.observePaper(e.getItemStack());
          this.clicked = true;
       }
@@ -260,24 +248,21 @@ public final class AutoTerritorySyncHandler {
    private void tick(Minecraft mc) {
       if (this.connection == mc.getConnection() && this.world == mc.level && mc.player != null) {
          if (++this.age > 600) {
-            this.fail(
-               mc,
-               this.list && this.expected < 0
-                  ? "Couldn’t confirm the complete roster. Your practice setup was kept."
-                  : "Territory import timed out before all pages arrived. Your practice setup was kept."
-            );
+            this.fail(mc, "Couldn’t read every territory page. Your practice setup was kept.");
          } else if (mc.screen == null) {
-            if (this.haveManage && ++this.closedTicks > 6) {
+            // The native menu can be closed temporarily between server packets.
+            // Give a requested navigation time to finish, but honor a manual close.
+            if (this.haveManage && ++this.closedTicks > (this.clicked && (!this.list || this.wantedNewPage) ? 80 : 6)) {
                this.fail(mc, "Territory import cancelled. Your practice setup was kept.");
             }
          } else if (!this.bind(mc)) {
             this.fail(mc, "Unexpected menu. No territories were imported.");
          } else {
             this.closedTicks = 0;
-            if (mc.gameMode != null && this.window.getCarried().isEmpty()) {
+            if (mc.gameMode != null) {
                if (!this.list) {
-                  ItemStack stack = this.window.getSlot(14).getItem();
-                  if (!this.clicked && territoryPaper(stack)) {
+                  ItemStack stack = this.window.getSlot(ImportPages.PAPER).getItem();
+                  if (!this.clicked && this.window.getCarried().isEmpty() && territoryPaper(stack)) {
                      this.observePaper(stack);
                      if (this.expected == 0) {
                         this.fail(mc, "Your guild lists no territories. Your practice setup was kept.");
@@ -285,10 +270,15 @@ public final class AutoTerritorySyncHandler {
                      }
 
                      this.clicked = true;
-                     this.click(mc, 14);
+                     this.click(ImportPages.PAPER);
                   }
                } else if (this.received && ++this.quiet >= 6) {
-                  boolean authoritative = this.full || this.fresh.cardinality() == 37;
+                  boolean authoritative = this.full || this.fresh.cardinality() == ImportPages.PAGE + 2;
+                  if (!authoritative) return;
+                  // A complete server snapshot plus subsequent server deltas
+                  // remains authoritative on the same window. Page identity
+                  // is checked separately against the departed/collected rows.
+                  this.full = true;
                   String prev = this.name(9);
                   String next = this.name(27);
                   if (this.control(9, "Previous Page") && this.control(27, "Next Page")) {
@@ -315,41 +305,17 @@ public final class AutoTerritorySyncHandler {
                         }
                      }
 
-                     Set<String> crossCheck = null;
-                     if (this.expected < 0 && !next.equals("Next Page") && !this.pages.mustRewind(prev.equals("Previous Page"))) {
-                        TerritoryApiFeature api = FeatureManager.getTerritoryApiFeature();
-                        if (api == null || api.freshRows().isEmpty()) {
-                           return;
-                        }
-
-                        crossCheck = new HashSet<>();
-
-                        for (TerritoryInfo row : api.freshRows()) {
-                           if (row != null && row.getGuildInfo() != null && this.guild.equalsIgnoreCase(row.getGuild())) {
-                              crossCheck.add(row.getName());
-                           }
-                        }
-
-                        if (!this.pages.matchesWith(rows.keySet(), crossCheck)) {
-                           return;
-                        }
-                     }
-
-                     ImportPages.Move move = this.pages
-                        .consider(
-                           rows,
-                           prev.equals("Previous Page"),
-                           next.equals("Next Page"),
-                           authoritative || crossCheck != null,
-                           crossCheck == null ? this.expected : crossCheck.size()
-                        );
+                     ImportPages.Move move = this.pages.consider(
+                        rows, prev.equals("Previous Page"), next.equals("Next Page"), authoritative, this.expected
+                     );
                      if (move != ImportPages.Move.WAIT) {
+                        this.wantedNewPage = false;
                         if (move == ImportPages.Move.FINISH) {
                            this.finish(mc);
                         } else {
                            this.wantedNewPage = true;
                            this.resetWitness(false);
-                           this.click(mc, move == ImportPages.Move.PREVIOUS_PAGE ? 9 : 27);
+                           this.click(move == ImportPages.Move.PREVIOUS_PAGE ? ImportPages.PREVIOUS : ImportPages.NEXT);
                         }
                      }
                   }
@@ -377,13 +343,15 @@ public final class AutoTerritorySyncHandler {
       return this.packet[i].isEmpty() || filler(this.packet[i]) || this.name(i).equals(wanted);
    }
 
-   private void click(Minecraft mc, int slot) {
-      mc.gameMode.handleInventoryMouseClick(this.window.containerId, slot, 0, ClickType.PICKUP, mc.player);
+   private void click(int slot) {
+      // This is a server menu control, not a local inventory transfer. Match
+      // Wynntils' own guild-management navigation without picking up the paper.
+      ContainerUtils.clickOnSlot(slot, this.window.containerId, 0, this.window.getItems());
    }
 
    private void finish(Minecraft mc) {
       Collection<ImportRow> items = this.pages.result().values();
-      EconomySandboxState staged = GuildImportRoster.stage(this.guild, items, this.previous);
+      EconomySandboxState staged = GuildImportRoster.stage(items, this.previous);
 
       try {
          EconomySandboxStorage.writeCurrentState(staged);
@@ -406,7 +374,9 @@ public final class AutoTerritorySyncHandler {
       }
 
       mc.setScreen(new EconomySandboxScreen());
-      message(mc, "Loaded " + items.size() + " territories from " + this.guild + "'s management menu.", ChatFormatting.GREEN);
+      long unknownTreasuries = staged.getTerritories().values().stream().filter(territory -> territory.getTreasury() == null).count();
+      message(mc, "Loaded " + items.size() + " territories from " + this.guild + "'s management menu."
+         + (unknownTreasuries == 0 ? "" : " Treasury was unconfirmed for " + unknownTreasuries + "; practice defaults apply."), ChatFormatting.GREEN);
    }
 
    private void fail(Minecraft mc, String reason) {

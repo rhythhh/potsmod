@@ -39,6 +39,10 @@ public final class SnapshotDefenseFit {
       return Math.abs(tier - fitted);
    }
 
+   public static boolean matchesTier(ReserveEstimator.Prediction prediction, int tier) {
+      return prediction != null && discrepancy(prediction, tier) == 0;
+   }
+
    static int cost(SnapshotDefenseFit.Timed t, int tier, int preferred) {
       int preference = 0;
 

@@ -10,6 +10,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import lombok.Generated;
+import org.pots.potsmod.config.choices.MapHighlightMode;
 import org.pots.potsmod.config.choices.RadianceOverlayMode;
 import org.pots.potsmod.config.choices.ServerRegionChoice;
 import org.pots.potsmod.config.choices.ShoutReplacement;
@@ -34,6 +35,11 @@ public class PotsmodConfigData {
    private int guiHeight = 350;
    private boolean pillowfarmTitle = true;
    private boolean fieldGuideRopes = true;
+   private boolean classAtlasEnabled = false;
+   private boolean classAtlasPlaytimeOrder = true;
+   private boolean classAtlasMotion = true;
+   private boolean classAtlasParticles = true;
+   private boolean classAtlasHoverGrowth = true;
    private boolean barnChibiEnabled = true;
    private boolean barnChibiReducedMotion = false;
    private boolean barnChibiSpeech = true;
@@ -42,14 +48,17 @@ public class PotsmodConfigData {
    private boolean barnWeather = true;
    private boolean barnProps = true;
    private boolean mapLinkHighlights = true;
+   private MapHighlightMode revampedMapClickHighlight = MapHighlightMode.TERRITORY_ONLY;
+   private boolean revampedMapRetainHighlightMode;
+   private int revampedMapHighlightOpacity = 50;
    private boolean mapHoverDefenseLevel = true;
    private boolean customBindsEnabled = true;
    private boolean ignoreChatTracking = true;
    private boolean ignoreBulkActions = true;
    private boolean economyShareLinks = true;
    private volatile boolean updateNotices = true;
+   // Honor explicit outbound opt-outs from pre-.24 configs; no new Bridge menu switches.
    private volatile boolean guildChatOutbound = true;
-   private volatile boolean discordChatInbound = true;
    private volatile boolean inlineImagePreviews = true;
    private volatile boolean animatedChatImages = true;
    private volatile boolean relayItemImages = true;
@@ -482,6 +491,18 @@ public class PotsmodConfigData {
       return this.fieldGuideRopes;
    }
 
+   public boolean isClassAtlasEnabled() { return this.classAtlasEnabled; }
+   public boolean isClassAtlasPlaytimeOrder() { return this.classAtlasPlaytimeOrder; }
+   public boolean isClassAtlasMotion() { return this.classAtlasMotion; }
+   public boolean isClassAtlasParticles() { return this.classAtlasParticles; }
+   public boolean isClassAtlasHoverGrowth() { return this.classAtlasHoverGrowth; }
+
+   public void setClassAtlasEnabled(boolean value) { this.classAtlasEnabled = value; }
+   public void setClassAtlasPlaytimeOrder(boolean value) { this.classAtlasPlaytimeOrder = value; }
+   public void setClassAtlasMotion(boolean value) { this.classAtlasMotion = value; }
+   public void setClassAtlasParticles(boolean value) { this.classAtlasParticles = value; }
+   public void setClassAtlasHoverGrowth(boolean value) { this.classAtlasHoverGrowth = value; }
+
    @Generated
    public boolean isBarnChibiEnabled() {
       return this.barnChibiEnabled;
@@ -555,11 +576,6 @@ public class PotsmodConfigData {
    @Generated
    public boolean isGuildChatOutbound() {
       return this.guildChatOutbound;
-   }
-
-   @Generated
-   public boolean isDiscordChatInbound() {
-      return this.discordChatInbound;
    }
 
    @Generated
@@ -673,6 +689,16 @@ public class PotsmodConfigData {
    }
 
    @Generated
+   public MapHighlightMode getRevampedMapClickHighlight() {
+      return this.revampedMapClickHighlight == null ? MapHighlightMode.TERRITORY_ONLY : this.revampedMapClickHighlight;
+   }
+
+   public void setRevampedMapClickHighlight(MapHighlightMode value) { this.revampedMapClickHighlight = value; }
+   public boolean isRevampedMapRetainHighlightMode() { return this.revampedMapRetainHighlightMode; }
+   public void setRevampedMapRetainHighlightMode(boolean value) { this.revampedMapRetainHighlightMode = value; }
+   public int getRevampedMapHighlightOpacity() { return Math.clamp(this.revampedMapHighlightOpacity, 0, 100); }
+   public void setRevampedMapHighlightOpacity(int value) { this.revampedMapHighlightOpacity = Math.clamp(value, 0, 100); }
+
    public boolean isCustomTerritoryMapEnabled() {
       return this.customTerritoryMapEnabled;
    }
@@ -1300,11 +1326,6 @@ public class PotsmodConfigData {
    @Generated
    public void setGuildChatOutbound(boolean guildChatOutbound) {
       this.guildChatOutbound = guildChatOutbound;
-   }
-
-   @Generated
-   public void setDiscordChatInbound(boolean discordChatInbound) {
-      this.discordChatInbound = discordChatInbound;
    }
 
    @Generated
