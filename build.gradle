@@ -88,3 +88,6 @@ loom {
         }
     }
 }
+
+// Release network bytecode protection; Loom remaps the resulting named archive.
+apply from: "gradle/network-protection.gradle"

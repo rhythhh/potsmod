@@ -1,0 +1,100 @@
+// Build-time only: do not ship the obfuscator, change the protocol or add telemetry.
+// Obfuscate named bytecode before Loom remaps it to the production namespace.
+configurations {
+    potsNetworkObfuscator
+}
+
+def localProguard = providers.gradleProperty('potsProguardJar')
+dependencies {
+    if (localProguard.isPresent()) {
+        potsNetworkObfuscator files(localProguard.get())
+    } else {
+        potsNetworkObfuscator 'com.guardsquare:proguard-base:7.10.0'
+    }
+}
+
+def inputJar = tasks.named('jar').flatMap { it.archiveFile }
+def protectedJar = layout.buildDirectory.file('protected-network/potsmod-named.jar')
+def mapping = layout.buildDirectory.file('reports/network-protection/mapping.txt')
+def rules = layout.projectDirectory.file('gradle/network-protection.pro')
+
+def protectNetworkJar = tasks.register('protectNetworkJar', JavaExec) {
+    group = 'build'
+    description = 'Obfuscates the networking implementation while preserving Fabric and serialization contracts.'
+    dependsOn tasks.named('jar')
+    classpath = configurations.potsNetworkObfuscator
+    mainClass = 'proguard.ProGuard'
+    maxHeapSize = '1200m'
+    javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(21) }
+    inputs.file(inputJar)
+    inputs.file(rules)
+    inputs.files(sourceSets.main.compileClasspath)
+    outputs.file(protectedJar)
+    outputs.file(mapping)
+    doFirst {
+        def output = protectedJar.get().asFile
+        def report = mapping.get().asFile
+        output.parentFile.mkdirs()
+        report.parentFile.mkdirs()
+        // Never allow an older protected output to masquerade as this build.
+        output.delete()
+        report.delete()
+        def jdk = javaLauncher.get().metadata.installationPath.asFile
+        def jmods = new File(jdk, 'jmods').listFiles()?.findAll { it.name.endsWith('.jmod') }?.sort { it.name }
+        if (!jmods) throw new GradleException('A full Java 21 JDK (with jmods) is required for protection.')
+        def options = ['-include', rules.asFile.absolutePath,
+                       '-injars', inputJar.get().asFile.absolutePath,
+                       '-outjars', output.absolutePath,
+                       '-printmapping', report.absolutePath]
+        jmods.each { options.addAll(['-libraryjars', it.absolutePath + '(!**.jar;!module-info.class)']) }
+        sourceSets.main.compileClasspath.files.sort { it.absolutePath }.each { file ->
+            if (file.exists()) options.addAll(['-libraryjars', file.absolutePath])
+        }
+        setArgs(options)
+    }
+    doLast {
+        if (!protectedJar.get().asFile.isFile() || !mapping.get().asFile.isFile()) {
+            throw new GradleException('Protection did not produce both bytecode and a mapping report.')
+        }
+        // Validate invariants on every release before Loom can consume the result.
+        def mappedClasses = [:]
+        mapping.get().asFile.eachLine { line ->
+            def match = line =~ /^(\S+) -> (\S+):$/
+            if (match.matches()) {
+                mappedClasses[match[0][1].replace('.', '/') + '.class'] = match[0][2].replace('.', '/') + '.class'
+            }
+        }
+        new java.util.zip.ZipFile(inputJar.get().asFile).withCloseable { original ->
+            new java.util.zip.ZipFile(protectedJar.get().asFile).withCloseable { secured ->
+                def names = { zip -> java.util.Collections.list(zip.entries()).findAll { !it.directory }.collect { it.name }.toSet() }
+                def originalNames = names(original)
+                def securedNames = names(secured)
+                def originalClasses = originalNames.findAll { it.endsWith('.class') }.toSet()
+                def securedClasses = securedNames.findAll { it.endsWith('.class') }.toSet()
+                if (mappedClasses.keySet() != originalClasses || mappedClasses.values().toSet() != securedClasses || originalClasses.size() != securedClasses.size()) {
+                    throw new GradleException('Protection changed the class inventory unexpectedly.')
+                }
+                def resources = originalNames - originalClasses
+                if (resources != securedNames - securedClasses) throw new GradleException('Protection changed the resource inventory.')
+                resources.each { name ->
+                    def left = original.getInputStream(original.getEntry(name)).withCloseable { it.bytes }
+                    def right = secured.getInputStream(secured.getEntry(name)).withCloseable { it.bytes }
+                    if (!java.util.Arrays.equals(left, right)) throw new GradleException('Protection modified resource: ' + name)
+                }
+                def backend = 'org/pots/potsmod/managers/BackendManager.class'
+                if (!originalClasses.contains(backend) || securedClasses.contains(backend)) {
+                    throw new GradleException('Backend protection was not applied; refusing to remap the release.')
+                }
+            }
+        }
+    }
+}
+
+// Release builds are protected by default. A deliberate opt-out remains available
+// for development and troubleshooting; no automatic unprotected fallback.
+if (!providers.gradleProperty('potsUnprotected').map { it.toBoolean() }.getOrElse(false)) {
+    tasks.named('remapJar').configure {
+        dependsOn protectNetworkJar
+        inputFile.set(protectedJar)
+    }
+}
