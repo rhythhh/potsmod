@@ -548,7 +548,7 @@ public final class EconomySandboxStorage {
       }
 
       root.add("territories", terrsObj);
-      return root;
+      return ObservedProduction.save(root,state,name);
    }
 
    private static EconomySandboxState deserializeState(JsonObject root) {
@@ -625,7 +625,7 @@ public final class EconomySandboxStorage {
          }
 
          state.invalidateDistanceCache();
-         return state;
+         return ObservedProduction.load(state,root,localPractice);
       } else {
          throw new IllegalArgumentException("Missing or invalid 'territories' object in sandbox data.");
       }

@@ -44,6 +44,8 @@ final class ImportPages<T> {
       return m.matches() ? Integer.parseInt(m.group(1)) : -1;
    }
 
+   java.util.Collection<T> collected() { return Collections.unmodifiableCollection(this.roster.values()); }
+
    Map<String, T> result() {
       if (!this.complete) {
          throw new IllegalStateException("Still missing territory pages");

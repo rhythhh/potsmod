@@ -34,7 +34,7 @@ final class LinkedDiscordBadge {
     void render(GuiGraphics g,Font font,int x,int y,int available) {
         Minecraft mc=Minecraft.getInstance();
         String token=BackendManager.getSessionToken();
-        if(token==null || !BackendManager.isGuildMember()) {
+        if(token==null || token.isBlank()) {
             if(session!=null || registered || pending) clear(mc);
             return;
         }
@@ -51,15 +51,16 @@ final class LinkedDiscordBadge {
                 mc.execute(()->apply(mc,token,request,response));
             });
         }
-        if(!registered || displayName==null || available<32)return;
-        int dimension=20;
-        g.blit(RenderPipelines.GUI_TEXTURED,TEXTURE,x,y,0F,0F,dimension,dimension,width,height,width,height);
-        FarmGui.text(g,font,displayName,x+dimension+6,y+(dimension-9)/2,available-dimension-6,0xffece0cc);
+        if(displayName==null || available<18)return;
+        int dimension=Math.min(20,available);
+        if(registered)g.blit(RenderPipelines.GUI_TEXTURED,TEXTURE,x,y,0F,0F,dimension,dimension,width,height,width,height);
+        int inset=registered?dimension+5:0;
+        if(available-inset>=16)FarmGui.text(g,font,displayName,x+inset,y+(dimension-9)/2,available-inset,0xffece0cc);
     }
 
     private void apply(Minecraft mc,String token,int request,Result result) {
         if(request!=generation || !Objects.equals(session,token) ||
-           !Objects.equals(BackendManager.getSessionToken(),token) || !BackendManager.isGuildMember()) {
+           !Objects.equals(BackendManager.getSessionToken(),token)) {
            if(result!=null && result.image()!=null) result.image().close();
            if(request==generation) clear(mc);
            return;
@@ -68,8 +69,8 @@ final class LinkedDiscordBadge {
         nextCheck=System.nanoTime()+(result==null?15L:45L)*1_000_000_000L;
         if(result==null || result.name()==null) {clearTexture(mc);return;}
         if(result.image()==null) {
-            if(registered && Objects.equals(result.url(),avatarUrl))displayName=result.name();
-            else clearTexture(mc);
+            if(!registered || !Objects.equals(result.url(),avatarUrl))clearTexture(mc);
+            displayName=result.name();avatarUrl=result.url();
             return;
         }
         clearTexture(mc);
@@ -82,7 +83,7 @@ final class LinkedDiscordBadge {
             registered=true;displayName=result.name();avatarUrl=result.url();
         } catch(RuntimeException ignored) {
             if(texture!=null)texture.close();else image.close();
-            clearTexture(mc);
+            clearTexture(mc);displayName=result.name();avatarUrl=result.url();
         }
     }
 
@@ -116,13 +117,17 @@ final class LinkedDiscordBadge {
         JsonObject profile=wire.getAsJsonObject("profile");
         String name=profile.get("displayName").getAsString();
         String url=profile.get("avatarUrl").getAsString();
-        if(name.isBlank() || name.length()>128 || name.codePoints().anyMatch(Character::isISOControl))return null;
+        if(name.isBlank() || name.length()>128 || name.codePoints().anyMatch(c->Character.isISOControl(c)||(c>=0x202a&&c<=0x202e)||(c>=0x2066&&c<=0x2069)))return null;
         URI uri=URI.create(url);
         if(!"https".equals(uri.getScheme()) || !"cdn.discordapp.com".equals(uri.getHost()) ||
            uri.getPort()!=-1 || uri.getUserInfo()!=null || uri.getFragment()!=null ||
            !uri.getPath().matches("/(?:avatars/\\d{16,22}/(?:a_)?[a-fA-F0-9]{32}\\.png|guilds/\\d{16,22}/users/\\d{16,22}/avatars/(?:a_)?[a-fA-F0-9]{32}\\.png|embed/avatars/[0-5]\\.png)") ||
            (uri.getQuery()!=null && !uri.getQuery().equals("size=64")))return null;
         if(url.equals(cached))return new Result(name,url,null);
+        // A CDN failure must not blank a separately confirmed, authorized display name.
+        try {return new Result(name,url,fetchImage(uri));}catch(Exception unavailable){return new Result(name,url,null);}
+    }
+    private static NativeImage fetchImage(URI uri) throws Exception {
         byte[] data;
         HttpURLConnection cdn=(HttpURLConnection)uri.toURL().openConnection();
         try {
@@ -139,7 +144,7 @@ final class LinkedDiscordBadge {
         if(w<1 || h<1 || w>256 || h>256)return null;
         NativeImage image=NativeImage.read(new ByteArrayInputStream(data));
         if(image.getWidth()!=w || image.getHeight()!=h){image.close();return null;}
-        return new Result(name,url,image);
+        return image;
     }
 
     private record Result(String name,String url,NativeImage image){}

@@ -65,6 +65,10 @@ final class GuildImportRoster {
             fresh.getTerritory(namex).setTreasury(tier);
          }
 
+         for(ImportRow row:items){
+            String name=TerritoryBaseManager.canonicalName(row.name());
+            ObservedProduction.capture(fresh,fresh.getTerritory(name),row.production());
+         }
          return fresh;
       }
    }

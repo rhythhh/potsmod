@@ -161,6 +161,8 @@ public class EconomySandboxState {
    }
 
    public int getTerritoryProduction(String territoryName, GuildResource resource) {
+      Integer observed = ObservedProduction.value(this, territoryName, resource);
+      if(observed!=null)return observed;
       EconomyTerritoryState terr = this.addedTerritories.get(territoryName);
       if (terr == null) {
          return 0;

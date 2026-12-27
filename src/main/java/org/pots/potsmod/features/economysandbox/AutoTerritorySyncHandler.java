@@ -68,7 +68,7 @@ public final class AutoTerritorySyncHandler {
                a.tick(mc);
             } catch (RuntimeException var3) {
                PotsmodClient.LOGGER.warn("Could not import guild territories", var3);
-               a.fail(mc, "Could not read the territory list. Your practice setup was kept.");
+               a.fail(mc, GuildImportSnapshot.error(var3));
             }
          }
       });
@@ -83,6 +83,7 @@ public final class AutoTerritorySyncHandler {
       if (mc.player != null && mc.getConnection() != null && mc.level != null) {
          stop();
          active = new AutoTerritorySyncHandler(mc, state);
+         GuildImportSnapshot.start();
          WynntilsMod.registerEventListener(active);
          message(mc, "Reading your guild's territory pages…", ChatFormatting.GRAY);
          mc.setScreen(null);
@@ -305,7 +306,7 @@ public final class AutoTerritorySyncHandler {
                         }
                      }
 
-                     ImportPages.Move move = this.pages.consider(
+                     ImportPages.Move move = GuildImportSnapshot.consider(this.pages,
                         rows, prev.equals("Previous Page"), next.equals("Next Page"), authoritative, this.expected
                      );
                      if (move != ImportPages.Move.WAIT) {
@@ -351,7 +352,7 @@ public final class AutoTerritorySyncHandler {
 
    private void finish(Minecraft mc) {
       Collection<ImportRow> items = this.pages.result().values();
-      EconomySandboxState staged = GuildImportRoster.stage(items, this.previous);
+      EconomySandboxState staged = GuildImportSnapshot.stage(items, this.previous, this.guild);
 
       try {
          EconomySandboxStorage.writeCurrentState(staged);

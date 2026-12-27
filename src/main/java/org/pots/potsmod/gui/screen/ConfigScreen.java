@@ -753,8 +753,8 @@ public class ConfigScreen extends Screen {
       g.fill(rail.x(), rail.y(), rail.right(), rail.bottom(), -14272722);
       FarmGui.binding(g, rail.right() - 2, rail.y(), rail.h());
       int coverSpace = this.layout.footer().y() - this.layout.nav(ConfigScreen.Page.BINDS.ordinal()).bottom();
-      if (this.layout.labelledSidebar() && coverSpace >= 42) {
-         this.linkedDiscordBadge.render(g, this.font, rail.x()+12, this.layout.footer().y()-31, rail.w()-24);
+      if (coverSpace >= 22) {
+         this.linkedDiscordBadge.render(g, this.font, rail.x()+4, this.layout.footer().y()-21, rail.w()-8);
       }
 
       FarmGui.divider(g, rail.x() + 9, rail.y() + this.layout.logoHeight(), rail.w() - 18);
