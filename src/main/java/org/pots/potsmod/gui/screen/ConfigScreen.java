@@ -57,6 +57,7 @@ public class ConfigScreen extends Screen {
    private final long opened = System.nanoTime();
    private final BarnBackdrop backdrop = new BarnBackdrop();
    private final BarnCompanion barn = new BarnCompanion();
+   private final LinkedDiscordBadge linkedDiscordBadge = new LinkedDiscordBadge();
    private FarmLayout layout;
    private FarmWidgets.Input searchBox;
    private String rawSearch = "";
@@ -753,7 +754,7 @@ public class ConfigScreen extends Screen {
       FarmGui.binding(g, rail.right() - 2, rail.y(), rail.h());
       int coverSpace = this.layout.footer().y() - this.layout.nav(ConfigScreen.Page.BINDS.ordinal()).bottom();
       if (this.layout.labelledSidebar() && coverSpace >= 42) {
-         FarmGui.sprig(g, rail.x() + (rail.w() - 28) / 2, this.layout.footer().y() - 32);
+         this.linkedDiscordBadge.render(g, this.font, rail.x()+12, this.layout.footer().y()-31, rail.w()-24);
       }
 
       FarmGui.divider(g, rail.x() + 9, rail.y() + this.layout.logoHeight(), rail.w() - 18);
@@ -990,6 +991,7 @@ public class ConfigScreen extends Screen {
       this.saveUiState();
       this.finishDrags();
       this.binding = null;
+      if (this.minecraft != null) this.linkedDiscordBadge.clear(this.minecraft);
       super.removed();
    }
 
