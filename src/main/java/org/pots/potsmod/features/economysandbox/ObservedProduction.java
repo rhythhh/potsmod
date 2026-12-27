@@ -24,14 +24,25 @@ final class ObservedProduction {
         if(rate==null || ref==null || ref<=0 || !Double.isFinite(ref))return null;
         return (int)Math.min(Integer.MAX_VALUE,Math.round((double)rate*factor(s,t,r)/ref));
     }
+    static int modelCapacity(EconomyTerritoryState t,GuildResource r){
+        return r==GuildResource.EMERALD?EconomySandboxData.getEmeraldStorageCap(t.getUpgradeLevel(EconomySandboxData.SandboxUpgrade.EMERALD_STORAGE),t.isHq()):EconomySandboxData.getResourceStorageCap(t.getUpgradeLevel(EconomySandboxData.SandboxUpgrade.RESOURCE_STORAGE),t.isHq());
+    }
+    static void captureStorage(EconomySandboxState s,EconomyTerritoryState t,Map<GuildResource,ImportRow.Storage> values){
+        t.seenStorage.clear();t.seenStorageBase.clear();for(var v:values.entrySet()){t.seenStorage.put(v.getKey(),v.getValue());t.seenStorageBase.put(v.getKey(),modelCapacity(t,v.getKey()));}
+    }
+    static int storageOrFallback(int model,EconomySandboxState s,String name,GuildResource r){
+        EconomyTerritoryState t=s.getTerritory(name);if(t==null)return model;var seen=t.seenStorage.get(r);
+        return seen!=null&&Objects.equals(t.seenStorageBase.get(r),model)?seen.limit():model;
+    }
     static JsonObject save(JsonObject root,EconomySandboxState s,String label){
         if(!"autosave".equals(label))return root; // do not silently expand data in shared loadout codes
         JsonObject ts=root.getAsJsonObject("territories");if(ts==null)return root;
         for(var e:s.getTerritories().entrySet()){
-            EconomyTerritoryState t=e.getValue();if(t.seenRates.isEmpty() || !ts.has(e.getKey()))continue;
+            EconomyTerritoryState t=e.getValue();if((t.seenRates.isEmpty()&&t.seenStorage.isEmpty()) || !ts.has(e.getKey()))continue;
             JsonObject rates=new JsonObject();
             for(var k:t.seenRates.keySet()){if(!t.seenFactors.containsKey(k))continue;JsonArray a=new JsonArray();a.add(t.seenRates.get(k));a.add(t.seenFactors.get(k));rates.add(k.name(),a);}
-            ts.getAsJsonObject(e.getKey()).add("observedHourly",rates);
+            JsonObject dest=ts.getAsJsonObject(e.getKey());dest.add("observedHourly",rates);
+            JsonObject caps=new JsonObject();for(var v:t.seenStorage.entrySet())if(t.seenStorageBase.containsKey(v.getKey())){JsonArray a=new JsonArray();a.add(v.getValue().stored());a.add(v.getValue().limit());a.add(t.seenStorageBase.get(v.getKey()));caps.add(v.getKey().name(),a);} dest.add("observedStorage",caps);
         }return root;
     }
     static EconomySandboxState load(EconomySandboxState s,JsonObject root,boolean local){
@@ -39,6 +50,12 @@ final class ObservedProduction {
         JsonObject ts=root.getAsJsonObject("territories");if(ts==null)return s;
         for(var e:s.getTerritories().entrySet()){
             JsonElement t=ts.get(e.getKey());if(t==null||!t.isJsonObject())continue;
+            JsonElement caps=t.getAsJsonObject().get("observedStorage");
+            if(caps!=null&&caps.isJsonObject())for(var k:GuildResource.values())try{
+                JsonArray a=caps.getAsJsonObject().getAsJsonArray(k.name());if(a==null||a.size()!=3)continue;
+                int stored=a.get(0).getAsBigDecimal().intValueExact(),limit=a.get(1).getAsBigDecimal().intValueExact(),base=a.get(2).getAsBigDecimal().intValueExact();
+                if(stored>=0&&limit>0&&limit<=10_000_000&&base>0){e.getValue().seenStorage.put(k,new ImportRow.Storage(stored,limit));e.getValue().seenStorageBase.put(k,base);}
+            }catch(RuntimeException malformed){}
             JsonElement rates=t.getAsJsonObject().get("observedHourly");if(rates==null||!rates.isJsonObject())continue;
             for(var k:GuildResource.values())try{
                 JsonElement pair=rates.getAsJsonObject().get(k.name());if(pair==null||!pair.isJsonArray())continue; JsonArray a=pair.getAsJsonArray();

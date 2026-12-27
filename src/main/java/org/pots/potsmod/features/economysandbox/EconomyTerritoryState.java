@@ -10,6 +10,8 @@ public class EconomyTerritoryState {
    private EconomySandboxData.TreasuryTier treasury;
    final Map<com.wynntils.models.territories.type.GuildResource,Integer> seenRates = new EnumMap<>(com.wynntils.models.territories.type.GuildResource.class);
    final Map<com.wynntils.models.territories.type.GuildResource,Double> seenFactors = new EnumMap<>(com.wynntils.models.territories.type.GuildResource.class);
+   final Map<com.wynntils.models.territories.type.GuildResource,ImportRow.Storage> seenStorage = new EnumMap<>(com.wynntils.models.territories.type.GuildResource.class);
+   final Map<com.wynntils.models.territories.type.GuildResource,Integer> seenStorageBase = new EnumMap<>(com.wynntils.models.territories.type.GuildResource.class);
    private boolean hq;
 
    public EconomyTerritoryState(String name) {
@@ -21,6 +23,7 @@ public class EconomyTerritoryState {
       this.name = other.name;
       this.upgrades.putAll(other.upgrades);
       this.seenRates.putAll(other.seenRates); this.seenFactors.putAll(other.seenFactors);
+      this.seenStorage.putAll(other.seenStorage); this.seenStorageBase.putAll(other.seenStorageBase);
       this.treasury = other.treasury;
       this.hq = other.hq;
    }

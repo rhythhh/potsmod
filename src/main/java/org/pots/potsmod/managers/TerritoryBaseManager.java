@@ -59,7 +59,15 @@ public final class TerritoryBaseManager {
       String found=CANONICAL_NAMES.get(key); if(found!=null)return found;
       // Only strip decoration from the ends, never substring-match an actual word.
       String bare=key.replaceAll("^[\\p{S}\\p{P}\\p{Z}]+|[\\p{S}\\p{P}\\p{Z}]+$", "").strip();
-      return AMBIGUOUS.contains(bare)?null:CANONICAL_NAMES.get(bare);
+      if(AMBIGUOUS.contains(bare))return null;
+      found=CANONICAL_NAMES.get(bare);if(found!=null)return found;
+      // Wynncraft's custom font can render literal U+00C0 as an icon. Strip
+      // only that observed prefix, never arbitrary leading letters or words.
+      if(bare.startsWith("à")){
+         String unmarked=bare.substring(1).strip();
+         return AMBIGUOUS.contains(unmarked)?null:CANONICAL_NAMES.get(unmarked);
+      }
+      return null;
    }
 
    private static String normalizeName(String name) {

@@ -196,9 +196,7 @@ public class EconomySandboxState {
          return 0;
       } else {
          boolean isHq = terr.isHq();
-         return resource == GuildResource.EMERALD
-            ? EconomySandboxData.getEmeraldStorageCap(terr.getUpgradeLevel(EconomySandboxData.SandboxUpgrade.EMERALD_STORAGE), isHq)
-            : EconomySandboxData.getResourceStorageCap(terr.getUpgradeLevel(EconomySandboxData.SandboxUpgrade.RESOURCE_STORAGE), isHq);
+         return ObservedProduction.storageOrFallback(ObservedProduction.modelCapacity(terr,resource),this,territoryName,resource);
       }
    }
 

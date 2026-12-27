@@ -40,7 +40,31 @@ final class GuildImportRoster {
             }
          }
 
+         // If the server replaces the text HQ marker with a rendered icon,
+         // the exact API roster or the known capacity table supplies HQ first.
+         // A lone observed marker is usable only when no other HQ evidence
+         // and no contradictory normal capacity is available.
+         if(hq==null){
+            var marked=items.stream().filter(ImportRow::glyphMarker).toList();
+            if(marked.size()==1){
+               ImportRow candidate=marked.getFirst();
+               boolean normal=candidate.storage().entrySet().stream().anyMatch(x->ImportRow.storageLevel(x.getKey(),x.getValue().limit(),false)>=0);
+               if(!normal)hq=TerritoryBaseManager.canonicalName(candidate.name());
+            }
+         }
          fresh.setHqTerritory(hq);
+         // A displayed cap identifies its storage upgrade exactly, if the
+         // tooltip did not also state that level. Explicit levels win.
+         for(ImportRow row:items){
+            var out=fresh.getTerritory(TerritoryBaseManager.canonicalName(row.name()));
+            if(out==null)continue;
+            for(var item:row.storage().entrySet()){
+               boolean em=item.getKey()==com.wynntils.models.territories.type.GuildResource.EMERALD;
+               var up=em?TerritoryUpgrade.EMERALD_STORAGE:TerritoryUpgrade.RESOURCE_STORAGE;
+               int level=ImportRow.storageLevel(item.getKey(),item.getValue().limit(),out.isHq());
+               if(level>=0&&!row.upgrades().containsKey(up))out.setUpgradeLevel(EconomySandboxData.SandboxUpgrade.valueOf(up.name()),level);
+            }
+         }
 
          for (ImportRow row : items) {
             String namex = TerritoryBaseManager.canonicalName(row.name());
@@ -68,6 +92,7 @@ final class GuildImportRoster {
          for(ImportRow row:items){
             String name=TerritoryBaseManager.canonicalName(row.name());
             ObservedProduction.capture(fresh,fresh.getTerritory(name),row.production());
+            ObservedProduction.captureStorage(fresh,fresh.getTerritory(name),row.storage());
          }
          return fresh;
       }
