@@ -53,14 +53,17 @@ final class GuildImportSnapshot {
         if(guild==null||guild.isBlank()||snapshot.isEmpty())return rows;
         Map<String,Info> owned=new HashMap<>();snapshot.forEach((n,info)->{if(guild.equalsIgnoreCase(info.guild()))owned.put(n,info);});
         if(owned.size()!=rows.size())return rows;
+        // Exact full ownership + a single API HQ resolves glyph-only headings.
+        long explicitHq=rows.stream().filter(ImportRow::hq).count();
+        if(explicitHq>1 || owned.values().stream().filter(Info::hq).count()!=1)return rows;
         List<ImportRow> result=new ArrayList<>(rows.size());Set<String> seen=new HashSet<>();
         for(ImportRow row:rows){
             String name=TerritoryBaseManager.canonicalName(row.name());Info info=owned.get(name);
-            if(info==null || !seen.add(name) || info.hq()!=row.hq())return rows;
+            if(info==null || !seen.add(name) || (explicitHq>0&&info.hq()!=row.hq()))return rows;
             // Do not blend different economic configurations during a raid, capture or upgrade change.
             for(var kv:row.production().entrySet())if(!Objects.equals(kv.getValue(),info.production().get(kv.getKey())))return rows;
             var map=new EnumMap<GuildResource,Integer>(GuildResource.class);map.putAll(info.production());map.putAll(row.production());
-            result.add(new ImportRow(name,row.hq(),row.treasuryBonus(),row.upgrades(),Map.copyOf(map)));
+            result.add(new ImportRow(name,info.hq(),row.treasuryBonus(),row.upgrades(),Map.copyOf(map),row.storage(),row.glyphMarker()));
         }return result;
     }
     static String error(RuntimeException ex) {
@@ -85,10 +88,12 @@ final class GuildImportSnapshot {
     }
     static EconomySandboxState stage(Collection<ImportRow> rows,EconomySandboxState previous,String guild){
         var measurements=supplement(rows,guild);
-        for(ImportRow row:measurements){
-            GuildResource r=missing(row);
-            if(r!=null)throw new IllegalArgumentException("No confirmed "+r.getName()+" per hour for "+row.name()+" (menu or matching API snapshot required)");
-        }
+        long unknown=measurements.stream().filter(row->missing(row)!=null).count();
+        if(unknown>0)org.pots.potsmod.PotsmodClient.LOGGER.warn("Eco Practice: {} territories have missing observed resource rates; only those rates use editable model estimates.",unknown);
+        // Keep a valid full menu roster even when a tooltip omits a producing
+        // resource. The existing base-catalog calculation is an estimate,
+        // never inserted into the measured-rate map.
+
         return GuildImportRoster.stage(measurements,previous);
     }
 }
