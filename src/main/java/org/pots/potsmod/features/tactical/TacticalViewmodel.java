@@ -26,7 +26,7 @@ import org.pots.potsmod.managers.KeybindManager;
 /**
  * An entirely local first-person display. Does not change ItemStacks, input,
  * hit calculation, cooldown, packets, or any third-person model.
- * All meshes/materials are original to this feature.
+ * Glove mesh and texture adapted from DJMaesen's fps animated smg (CC BY 4.0). See assets/potsmod/viewmodels/ATTRIBUTION.txt.
  */
 public final class TacticalViewmodel {
     private static final Identifier MATERIAL = Identifier.fromNamespaceAndPath(
@@ -172,23 +172,23 @@ public final class TacticalViewmodel {
             Vector3f rightWrist;
             poses.pushPose();
             try {
-                poses.translate(-.395 + .025*bob + .10*inspectIn, -.275 + .009*breath + .013*bob - .35*drawDrop - .024*slash, -.72 - .05*inspectIn);
+                poses.translate(-.395 + .025*bob + .10*inspectIn, -.28 + .009*breath + .013*bob - .35*drawDrop - .024*slash, -.72 - .05*inspectIn);
                 poses.mulPose(Axis.ZP.rotationDegrees(-68f + 30f*inspectIn - 7f*slash));
                 poses.mulPose(Axis.XP.rotationDegrees(28f + 9f*bob - 12f*inspectIn));
                 poses.mulPose(Axis.YP.rotationDegrees(-11f + 12f*inspectTurn));
-                poses.scale(.205f,.205f,.205f);
+                poses.scale(.225f,.225f,.225f);
                 left.submit(poses, submits, light);
                 leftWrist = new Matrix4f(inverseBase).mul(poses.last().pose()).transformPosition(0f,-.79f,.012f,new Vector3f());
             } finally { poses.popPose(); }
             poses.pushPose();
             try {
                 poses.translate(.34 + .018*bob - .21*inspectIn - .245*slashArc,
-                      -.335 + .010*breath - .014*bob + .09*inspectIn + .105*slash - .35*drawDrop,
+                      -.27 + .010*breath - .014*bob + .09*inspectIn + .105*slash - .35*drawDrop,
                       -.69 - .11*slash - .02*inspectIn);
                 poses.mulPose(Axis.ZP.rotationDegrees(40f + 64f*slashArc - 50f*inspectTurn - 50f*drawDrop));
                 poses.mulPose(Axis.XP.rotationDegrees(5f + 32f*slash + 25f*inspectTurn + 24f*drawDrop - 15f*use));
                 poses.mulPose(Axis.YP.rotationDegrees(-15f + 25f*slashArc + 69f*inspectIn));
-                poses.scale(.205f,.205f,.205f);
+                poses.scale(.225f,.225f,.225f);
                 right.submit(poses, submits, light);
                 rightWrist = new Matrix4f(inverseBase).mul(poses.last().pose()).transformPosition(0f,-.79f,.012f,new Vector3f());
             } finally { poses.popPose(); }
@@ -239,7 +239,7 @@ public final class TacticalViewmodel {
         float x=wrist.x+(end.x-wrist.x)*t+across.x*width*cs+up.x*depth*sn;
         float y=wrist.y+(end.y-wrist.y)*t+across.y*width*cs+up.y*depth*sn;
         float z=wrist.z+(end.z-wrist.z)*t+across.z*width*cs+up.z*depth*sn;
-        consumer.addVertex(pose,x,y,z).setColor(177,119,84,255).setUv(.02f+.46f*u,.02f+.46f*t)
+        consumer.addVertex(pose,x,y,z).setColor(177,119,84,255).setUv(.01f+.23f*u,.02f+.46f*t)
             .setOverlay(OverlayTexture.NO_OVERLAY).setLight(light).setNormal(pose,nx,ny,nz);
     }
 

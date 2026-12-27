@@ -1,0 +1,8 @@
+Glove meshes and underlying texture: "fps animated smg" by DJMaesen (bumstrum).
+https://sketchfab.com/3d-models/fps-animated-smg-ea3dad7478624495a5a46f40127b0579
+Licensed CC BY 4.0: https://creativecommons.org/licenses/by/4.0/
+Source posed GLB adapted by Operation Steel Tide and IRONLINE, retrieved from:
+https://github.com/cktang88/3d-fps/blob/main/public/assets/models/weapons/smg45_pistol_service_arms.glb
+Changes: extracted glove primitives, remapped coordinates and UVs, adjusted color
+of olive textile, baked subtle normal/occlusion detail, positioned original blue knife.
+No CS2/Valve files included. No weapon functionality added.
