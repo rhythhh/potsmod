@@ -91,8 +91,8 @@ class Mesh:
 def glove(closed):
  m=Mesh()
  # Forearm extends down/offscreen; tapered wrist and subtle skin tone.
- m.tube([(0,-4.2,.22),(0,-3.15,.22),(.015,-2.16,.17),(.015,-1.62,.13),(.015,-1.13,.07),(0,-.7,.015),(0,-.46,0)],
-        [.50,.47,.43,.39,.33,.265,.255],[.33,.31,.29,.27,.25,.19,.175],'skin',20)
+ m.tube([(0,-.85,.012),(0,-.7,.015),(0,-.46,0)],
+        [.275,.265,.255],[.195,.19,.175],'skin',20)
  # Cuff: black woven band, bright piping, seam.
  for ys,widths,depths,mat in [
    ([-.82,-.77,-.60,-.55],[.31,.33,.32,.28],[.22,.23,.22,.20],'black'),

@@ -14,6 +14,8 @@ import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.resources.Identifier;
+import org.joml.Matrix4f;
+import org.joml.Vector3f;
 import org.pots.potsmod.PotsmodClient;
 import org.pots.potsmod.config.PotsmodConfig;
 import org.pots.potsmod.config.choices.SettingCategory;
@@ -165,6 +167,9 @@ public final class TacticalViewmodel {
 
             // Both hands are always rendered, even when the real main hand is empty.
             // Pose is intentionally low and off-center, so the crosshair remains clear.
+            Matrix4f inverseBase = new Matrix4f(poses.last().pose()).invert();
+            Vector3f leftWrist;
+            Vector3f rightWrist;
             poses.pushPose();
             try {
                 poses.translate(-.395 + .025*bob + .10*inspectIn, -.275 + .009*breath + .013*bob - .35*drawDrop - .024*slash, -.72 - .05*inspectIn);
@@ -173,6 +178,7 @@ public final class TacticalViewmodel {
                 poses.mulPose(Axis.YP.rotationDegrees(-11f + 12f*inspectTurn));
                 poses.scale(.205f,.205f,.205f);
                 left.submit(poses, submits, light);
+                leftWrist = new Matrix4f(inverseBase).mul(poses.last().pose()).transformPosition(0f,-.79f,.012f,new Vector3f());
             } finally { poses.popPose(); }
             poses.pushPose();
             try {
@@ -184,7 +190,13 @@ public final class TacticalViewmodel {
                 poses.mulPose(Axis.YP.rotationDegrees(-15f + 25f*slashArc + 69f*inspectIn));
                 poses.scale(.205f,.205f,.205f);
                 right.submit(poses, submits, light);
+                rightWrist = new Matrix4f(inverseBase).mul(poses.last().pose()).transformPosition(0f,-.79f,.012f,new Vector3f());
             } finally { poses.popPose(); }
+
+            // Forearms are drawn from the animated wrist toward an off-screen shoulder
+            // in camera space. This prevents a visible floating/capped arm at any pose.
+            submitForearm(poses, submits, leftWrist, -1, light);
+            submitForearm(poses, submits, rightWrist, 1, light);
 
             // Vanilla does this inside renderHandsWithItems; keep the same render stage
             // and flush before GameRenderer restores its model-view matrix.
@@ -197,6 +209,38 @@ public final class TacticalViewmodel {
             PotsmodClient.LOGGER.warn("Tactical viewmodel disabled for this session; vanilla hands restored.", e);
             return false;
         }
+    }
+
+    private static void submitForearm(PoseStack stack, SubmitNodeCollector collector, Vector3f wrist,
+                                      int side, int light) {
+        final Vector3f end = new Vector3f(side*.66f,-.54f,-.035f);
+        final Vector3f tangent = new Vector3f(end).sub(wrist).normalize();
+        final Vector3f across = new Vector3f(tangent).cross(0f,1f,0f).normalize();
+        final Vector3f up = new Vector3f(across).cross(tangent).normalize();
+        collector.submitCustomGeometry(stack, RenderTypes.entityCutoutNoCull(MATERIAL), (pose, consumer) -> {
+            int rings=4, segments=16;
+            for(int i=0;i<rings;i++) {
+                for(int j=0;j<segments;j++) {
+                    armVertex(pose,consumer,wrist,end,across,up,i/(float)rings,j/(float)segments,light);
+                    armVertex(pose,consumer,wrist,end,across,up,(i+1)/(float)rings,j/(float)segments,light);
+                    armVertex(pose,consumer,wrist,end,across,up,(i+1)/(float)rings,(j+1)/(float)segments,light);
+                    armVertex(pose,consumer,wrist,end,across,up,i/(float)rings,(j+1)/(float)segments,light);
+                }
+            }
+        });
+    }
+
+    private static void armVertex(PoseStack.Pose pose,VertexConsumer consumer, Vector3f wrist,
+                                  Vector3f end,Vector3f across,Vector3f up,float t,float u,int light) {
+        float a=u*(float)(Math.PI*2.0);
+        float cs=(float)Math.cos(a), sn=(float)Math.sin(a);
+        float width=.054f+.047f*t, depth=.043f+.040f*t;
+        float nx=across.x*cs+up.x*sn, ny=across.y*cs+up.y*sn, nz=across.z*cs+up.z*sn;
+        float x=wrist.x+(end.x-wrist.x)*t+across.x*width*cs+up.x*depth*sn;
+        float y=wrist.y+(end.y-wrist.y)*t+across.y*width*cs+up.y*depth*sn;
+        float z=wrist.z+(end.z-wrist.z)*t+across.z*width*cs+up.z*depth*sn;
+        consumer.addVertex(pose,x,y,z).setColor(177,119,84,255).setUv(.02f+.46f*u,.02f+.46f*t)
+            .setOverlay(OverlayTexture.NO_OVERLAY).setLight(light).setNormal(pose,nx,ny,nz);
     }
 
     private static final class Mesh {
