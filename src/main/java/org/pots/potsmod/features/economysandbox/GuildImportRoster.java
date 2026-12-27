@@ -3,6 +3,7 @@ package org.pots.potsmod.features.economysandbox;
 import com.wynntils.models.territories.type.TerritoryUpgrade;
 import java.util.Collection;
 import java.util.Map.Entry;
+import org.pots.potsmod.managers.TerritoryBaseManager;
 
 final class GuildImportRoster {
    static EconomySandboxState stage(Collection<ImportRow> items, EconomySandboxState previous) {
@@ -15,9 +16,9 @@ final class GuildImportRoster {
          String hq = null;
 
          for (ImportRow row : items) {
-            String name = row.name();
-            if (name.isEmpty() || fresh.isAdded(name)) {
-               throw new IllegalArgumentException("Duplicate or unreadable territory");
+            String name = TerritoryBaseManager.canonicalName(row.name());
+            if (name == null || fresh.isAdded(name)) {
+               throw new IllegalArgumentException("Duplicate or unknown territory in guild roster: " + row.name());
             }
 
             EconomyTerritoryState out = fresh.addTerritory(name);
@@ -42,7 +43,7 @@ final class GuildImportRoster {
          fresh.setHqTerritory(hq);
 
          for (ImportRow row : items) {
-            String namex = row.name();
+            String namex = TerritoryBaseManager.canonicalName(row.name());
             EconomySandboxData.TreasuryTier tier = null;
             // The management menu is the observation. Do not overwrite it
             // with an unrelated API refresh, or guess a tier from an ambiguous

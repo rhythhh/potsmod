@@ -16,6 +16,7 @@ import net.minecraft.core.component.DataComponents;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.component.ItemLore;
+import org.pots.potsmod.managers.TerritoryBaseManager;
 
 record ImportRow(String name, boolean hq, float treasuryBonus, Map<TerritoryUpgrade, Integer> upgrades) {
    private static final Pattern UPGRADE = Pattern.compile("^[-•]\\s*(.+?)\\s*\\[Lv\\.?\\s*(\\d{1,2})]$", 2);
@@ -39,6 +40,7 @@ record ImportRow(String name, boolean hq, float treasuryBonus, Map<TerritoryUpgr
                name = name.substring(0, name.length() - 5).strip();
             }
 
+            String canonical = TerritoryBaseManager.canonicalName(name);
             if (!name.isBlank() && name.length() <= 96 && !name.chars().anyMatch(Character::isISOControl)) {
                float bonus = -1.0F;
                boolean resourceLine = false;
@@ -73,7 +75,9 @@ record ImportRow(String name, boolean hq, float treasuryBonus, Map<TerritoryUpgr
                Optional<TerritoryItem> typed = Models.Item.asWynnItem(stack, TerritoryItem.class);
                if (typed.isPresent()) {
                   TerritoryItem known = typed.get();
-                  if (!known.getName().strip().equals(name) || known.isHeadquarters() != hq || !known.getUpgrades().equals(levels)) {
+                  String typedName = TerritoryBaseManager.canonicalName(known.getName());
+                  boolean sameName = canonical != null ? canonical.equals(typedName) : known.getName().strip().equals(name);
+                  if (!sameName || known.isHeadquarters() != hq || !known.getUpgrades().equals(levels)) {
                      return Optional.empty();
                   }
 
@@ -84,7 +88,7 @@ record ImportRow(String name, boolean hq, float treasuryBonus, Map<TerritoryUpgr
                   resourceLine |= !known.getProduction().isEmpty() || !known.getStorage().isEmpty();
                }
 
-               return resourceLine ? Optional.of(new ImportRow(name, hq, bonus, Map.copyOf(levels))) : Optional.empty();
+               return resourceLine ? Optional.of(new ImportRow(canonical == null ? name : canonical, hq, bonus, Map.copyOf(levels))) : Optional.empty();
             } else {
                return Optional.empty();
             }
