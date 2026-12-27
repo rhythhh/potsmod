@@ -108,7 +108,7 @@ final class PotsmodConfigSections {
       sections.addAll(generalSections());
       sections.addAll(warSections());
       sections.addAll(socialSections());
-      return sections.stream().map(PotsmodConfigSections::withReset).toList();
+      return org.pots.potsmod.features.tactical.TacticalViewmodel.append(sections.stream().map(PotsmodConfigSections::withReset).toList());
    }
 
    private static List<SettingSection> generalSections() {

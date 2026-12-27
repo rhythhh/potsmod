@@ -30,6 +30,7 @@ public final class PotsmodConfig {
    public static void init() {
       loadConfig();
       KeybindManager.registerKeybinding("Open Potsmod Click GUI", 344, () -> minecraft().setScreen(getConfigScreen()));
+      org.pots.potsmod.features.tactical.TacticalViewmodel.registerKey();
    }
 
    public static void onFeaturesInitialized() {
