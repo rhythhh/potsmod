@@ -55,7 +55,11 @@ public final class TerritoryBaseManager {
       if (name == null) return null;
       if (TERRITORIES.containsKey(name)) return name;
       String key = normalizeName(name);
-      return AMBIGUOUS.contains(key) ? null : CANONICAL_NAMES.get(key);
+      if(AMBIGUOUS.contains(key))return null;
+      String found=CANONICAL_NAMES.get(key); if(found!=null)return found;
+      // Only strip decoration from the ends, never substring-match an actual word.
+      String bare=key.replaceAll("^[\\p{S}\\p{P}\\p{Z}]+|[\\p{S}\\p{P}\\p{Z}]+$", "").strip();
+      return AMBIGUOUS.contains(bare)?null:CANONICAL_NAMES.get(bare);
    }
 
    private static String normalizeName(String name) {

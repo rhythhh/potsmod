@@ -8,6 +8,8 @@ public class EconomyTerritoryState {
    private final String name;
    private final Map<EconomySandboxData.SandboxUpgrade, Integer> upgrades = new EnumMap<>(EconomySandboxData.SandboxUpgrade.class);
    private EconomySandboxData.TreasuryTier treasury;
+   final Map<com.wynntils.models.territories.type.GuildResource,Integer> seenRates = new EnumMap<>(com.wynntils.models.territories.type.GuildResource.class);
+   final Map<com.wynntils.models.territories.type.GuildResource,Double> seenFactors = new EnumMap<>(com.wynntils.models.territories.type.GuildResource.class);
    private boolean hq;
 
    public EconomyTerritoryState(String name) {
@@ -18,6 +20,7 @@ public class EconomyTerritoryState {
    public EconomyTerritoryState(EconomyTerritoryState other) {
       this.name = other.name;
       this.upgrades.putAll(other.upgrades);
+      this.seenRates.putAll(other.seenRates); this.seenFactors.putAll(other.seenFactors);
       this.treasury = other.treasury;
       this.hq = other.hq;
    }

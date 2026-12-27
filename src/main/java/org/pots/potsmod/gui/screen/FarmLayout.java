@@ -37,7 +37,7 @@ record FarmLayout(
       FarmLayout.Rect body = new FarmLayout.Rect(x, header.bottom(), w, footer.y - header.bottom());
       int logoH = Math.clamp((long)(interior.h / 6), 25, 62);
       int gap = interior.h >= 270 ? 22 : 6;
-      int navH = Math.clamp((long)((interior.h - logoH - gap - footH - 14) / 7), 11, 34);
+      int navH = Math.clamp((long)((interior.h - logoH - gap - footH - 30) / 7), 11, 34);
       return new FarmLayout(window, sidebar, banner, header, body, footer, labels, logoH, navH, gap);
    }
 
