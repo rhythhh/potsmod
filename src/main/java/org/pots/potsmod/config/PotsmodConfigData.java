@@ -78,6 +78,7 @@ public class PotsmodConfigData {
    private boolean consuTextFeatureEnabled = true;
    private boolean shoutFilterFeatureEnabled = false;
    private boolean viewModelFeatureEnabled = false;
+   private boolean tacticalViewmodelEnabled = false;
    private boolean radianceSyncEnabled = false;
    private boolean territoryRouteFlowFeatureEnabled = true;
    private boolean defenseColorOverlayFeatureEnabled = true;
@@ -1922,4 +1923,6 @@ public class PotsmodConfigData {
    public void setResTickOverlayScale(float resTickOverlayScale) {
       this.resTickOverlayScale = resTickOverlayScale;
    }
+   public boolean isTacticalViewmodelEnabled() { return tacticalViewmodelEnabled; }
+   public void setTacticalViewmodelEnabled(boolean value) { tacticalViewmodelEnabled = value; }
 }

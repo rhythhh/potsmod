@@ -65,6 +65,10 @@ public abstract class GameRendererMixin {
       int i,
       Operation<Void> original
    ) {
+      if (org.pots.potsmod.features.tactical.TacticalViewmodel.render(f, poseStack, submitNodeCollector, localPlayer, i)) {
+         this.rmod$skipVanillaHandRender = false;
+         return;
+      }
       if (this.rmod$skipVanillaHandRender) {
          this.rmod$skipVanillaHandRender = false;
       } else {
