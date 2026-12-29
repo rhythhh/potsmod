@@ -1,0 +1,27 @@
+name: Package Potsmod viewer
+on:
+  push:
+    branches:
+      - build/remote-viewer-jar
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Build remapped Fabric mod
+        run: ./gradlew --no-daemon remapJar
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Potsmod-remote-viewer
+          path: |
+            build/libs/*.jar
+            !build/libs/*-sources.jar
+          if-no-files-found: error
+          retention-days: 7
