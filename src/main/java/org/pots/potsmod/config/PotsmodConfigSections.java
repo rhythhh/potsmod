@@ -118,7 +118,20 @@ final class PotsmodConfigSections {
          PotsmodConfigSections::guiSection,
          PotsmodConfigSections::classAtlasSection,
          PotsmodConfigSections::viewModelSection,
-         PotsmodConfigSections::inventoryCalculatorSection
+         PotsmodConfigSections::inventoryCalculatorSection,
+         PotsmodConfigSections::remoteControlSection
+      );
+   }
+
+   private static SettingSection remoteControlSection(SettingCategory category) {
+      return SettingSection.standard(
+         "remote_control",
+         "Remote Control",
+         "Private viewer shortcut. Off by default. Share and stop your own Minecraft window explicitly in the browser.",
+         category,
+         BackendManager::isRemoteControlEnabled,
+         BackendManager::setRemoteControlEnabled,
+         List.of(button("remote_dashboard", "Private dashboard", "Open your approved account's dashboard. No screen sharing starts in the mod.", BackendManager::openRemoteControlDashboard, "Open"))
       );
    }
 
