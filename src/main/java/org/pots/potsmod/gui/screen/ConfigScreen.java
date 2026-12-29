@@ -299,7 +299,9 @@ public class ConfigScreen extends Screen {
          FarmLayout.Rect row = new FarmLayout.Rect(b.x() + 1, b.y() + i * rowHeight, b.w() - 2, rowHeight);
          boolean drillDown = !section.settings().isEmpty();
          boolean hasToggle = section.hasToggle() || "custom_territory_map".equals(section.id());
-         boolean potsOnlyLocked = "guild_webhooks".equals(section.id()) && !org.pots.potsmod.managers.BackendManager.isGuildMember();
+         boolean remoteLocked = "remote_control".equals(section.id()) && !org.pots.potsmod.managers.BackendManager.isRemoteControlAllowed();
+         boolean potsOnlyLocked = remoteLocked || ("guild_webhooks".equals(section.id()) && !org.pots.potsmod.managers.BackendManager.isGuildMember());
+         String lockedSubtitle = remoteLocked ? "Owner approval required" : "PotatoSigmas [pots] members only";
          int titleRight = drillDown ? row.right() - 28 : row.right() - 8;
          int toggleX = titleRight - 49;
          int hitRight = hasToggle ? toggleX - 2 : row.right();
@@ -329,7 +331,7 @@ public class ConfigScreen extends Screen {
             int titleColor = potsOnlyLocked ? -8355712 : (hi ? -1655433 : -4916);
             int subColor = potsOnlyLocked ? -10066330 : -3095628;
             FarmGui.heading(g, this.font, item.title(), left, y, label.right() - 6 - left, 1.14F, titleColor);
-            FarmGui.text(g, this.font, potsOnlyLocked ? "PotatoSigmas [pots] members only" : item.subtitle(), left, y + 13, label.right() - 6 - left, subColor);
+            FarmGui.text(g, this.font, potsOnlyLocked ? lockedSubtitle : item.subtitle(), left, y + 13, label.right() - 6 - left, subColor);
          });
          String sectionId = section.id();
 
@@ -340,7 +342,7 @@ public class ConfigScreen extends Screen {
          }));
          if (drillDown) {
             FarmLayout.Rect arrow = new FarmLayout.Rect(titleRight, row.y(), row.right() - titleRight, row.h());
-            this.addRenderableWidget(new FarmWidgets.Action(arrow, "Open " + item.title(), () -> this.openDetail(section), (g, a) -> {
+            this.addRenderableWidget(new FarmWidgets.Action(arrow, "Open " + item.title(), () -> { if (!potsOnlyLocked) this.openDetail(section); }, (g, a) -> {
                if (a.isFocused()) {
                   FarmGui.inset(g, arrow.x() + 4, arrow.cy() - 9, 18, 18, -12500169, -1655433);
                }
@@ -359,7 +361,7 @@ public class ConfigScreen extends Screen {
                      this.toggleSection(section);
                   }
                },
-               potsOnlyLocked ? "PotatoSigmas [pots] members only" : item.subtitle()
+               potsOnlyLocked ? lockedSubtitle : item.subtitle()
             );
          }
       }
@@ -401,6 +403,7 @@ public class ConfigScreen extends Screen {
    }
 
    private void openDetail(SettingSection section) {
+      if ("remote_control".equals(section.id()) && !org.pots.potsmod.managers.BackendManager.isRemoteControlAllowed()) return;
       this.originPage = this.activePage;
       this.originIndex = this.page;
       this.activePage = ConfigScreen.Page.forCategory(section.category());
@@ -429,6 +432,7 @@ public class ConfigScreen extends Screen {
    }
 
    private void toggleSection(SettingSection section) {
+      if ("remote_control".equals(section.id()) && !org.pots.potsmod.managers.BackendManager.isRemoteControlAllowed()) return;
       if (section.hasToggle()) {
          section.setEnabled(!section.isEnabled());
          PotsmodConfig.applyFeatureStates();
