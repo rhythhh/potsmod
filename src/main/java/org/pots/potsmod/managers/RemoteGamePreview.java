@@ -49,7 +49,7 @@ public final class RemoteGamePreview {
       HudElementRegistry.addLast(Identifier.fromNamespaceAndPath("potsmod","game_preview_notice"), (graphics, delta) -> {
          if (shareId == null) return;
          Minecraft mc = Minecraft.getInstance();
-         String text = "POTS · GAME PREVIEW SHARING ON";
+         String text = "POTS · SHARING ON — stop in General";
          int w = mc.font.width(text);
          graphics.fill(6, 6, 14+w, 21, 0xD046241C);
          graphics.drawString(mc.font, text, 10, 10, 0xFFFFDD9C, true);
@@ -66,6 +66,7 @@ public final class RemoteGamePreview {
    public static void requestStart() {
       Minecraft mc=Minecraft.getInstance();
       if (mc == null || mc.player == null || mc.level == null || isEnabled() || !BackendManager.isRemoteControlAllowed()) return;
+      if(mc.options.hideGui){notice("Show the game HUD before starting preview sharing.");return;}
       String code=pairCode;
       if (!code.matches("[A-Za-z0-9_-]{32}")) { notice("Enter the one-time pairing code from your private Remote Control page first."); return; }
       Screen previous=mc.screen;
@@ -128,8 +129,10 @@ public final class RemoteGamePreview {
       if (id==null) return;
       if (!BackendManager.isRemoteControlAllowed() || session==null || !session.equals(BackendManager.getSessionToken()) || mc.level==null || mc.player==null || System.currentTimeMillis()>=until) {stop();return;}
       // Never capture settings, pairing UI, title screen, or a game with its visibility indicator hidden.
-      if (mc.screen!=null || mc.options.hideGui) return;
+      if(mc.options.hideGui){stop();return;}
+      if(mc.screen!=null)return;
       long now=System.currentTimeMillis();
+      if(BUSY.get()&&now>nextAt+12_000){stop();return;}
       if(now<nextAt || !BUSY.compareAndSet(false,true))return;
       nextAt=now+5000;long run=generation;
       try {
