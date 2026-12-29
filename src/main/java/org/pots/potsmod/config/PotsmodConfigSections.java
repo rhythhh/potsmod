@@ -39,6 +39,7 @@ import org.pots.potsmod.gui.theme.FontOption;
 import org.pots.potsmod.gui.theme.GuiTheme;
 import org.pots.potsmod.gui.theme.ThemeOption;
 import org.pots.potsmod.managers.BackendManager;
+import org.pots.potsmod.managers.RemoteGamePreview;
 import org.pots.potsmod.managers.FeatureManager;
 import org.pots.potsmod.managers.OverlayManager;
 
@@ -127,11 +128,14 @@ final class PotsmodConfigSections {
       return SettingSection.standard(
          "remote_control",
          "Remote Control",
-         "Private viewer shortcut. Off by default. Share and stop your own Minecraft window explicitly in the browser.",
+         "Off by default. Pair your private website viewer and explicitly enable Minecraft-only preview. Sharing has a visible HUD notice.",
          category,
          BackendManager::isRemoteControlEnabled,
          BackendManager::setRemoteControlEnabled,
-         List.of(button("remote_dashboard", "Private dashboard", "Open your approved account's dashboard. No screen sharing starts in the mod.", BackendManager::openRemoteControlDashboard, "Open"))
+         List.of(
+            button("remote_dashboard", "Private dashboard", "Open your approved account’s dashboard to generate a one-time pairing code.", BackendManager::openRemoteControlDashboard, "Open"),
+            new StringSetting("remote_preview_code", "Pairing code", "Paste the one-time website code here; it is never saved. Then enable Remote Control and confirm in-game.", RemoteGamePreview::getPairCode, RemoteGamePreview::setPairCode, 32)
+         )
       );
    }
 
