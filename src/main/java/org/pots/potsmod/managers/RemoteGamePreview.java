@@ -12,15 +12,14 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 import javax.imageio.ImageIO;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
-import net.minecraft.client.gui.screens.ConfirmScreen;
-import net.minecraft.client.gui.screens.Screen;
+import org.pots.potsmod.gui.screen.PreviewPairScreen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 
@@ -33,8 +32,9 @@ public final class RemoteGamePreview {
    private static final ExecutorService WORKER = Executors.newSingleThreadExecutor(r -> {
       Thread t = new Thread(r, "Potsmod-GamePreview"); t.setDaemon(true); return t;
    });
-   private static final AtomicBoolean BUSY = new AtomicBoolean(false);
-   private static volatile String pairCode = "";
+   private static final AtomicLong BUSY_RUN = new AtomicLong(-1);
+   private static volatile long nextStatusAt;
+   private static volatile String lastStatus = "Not sharing.";
    private static volatile String shareId;
    private static volatile String sourceToken;
    private static volatile long generation;
@@ -45,50 +45,49 @@ public final class RemoteGamePreview {
 
    public static void init() {
       ClientTickEvents.END_CLIENT_TICK.register(RemoteGamePreview::tick);
-      ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> stop());
+      ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> stop("Disconnected from the game."));
       HudElementRegistry.addLast(Identifier.fromNamespaceAndPath("potsmod","game_preview_notice"), (graphics, delta) -> {
          if (shareId == null) return;
          Minecraft mc = Minecraft.getInstance();
-         String text = "POTS · SHARING ON — stop in General";
+         String text = "Sharing";
          int w = mc.font.width(text);
-         graphics.fill(6, 6, 14+w, 21, 0xD046241C);
-         graphics.drawString(mc.font, text, 10, 10, 0xFFFFDD9C, true);
+         graphics.fill(4,4,18+w,17,0xED282424);
+         graphics.fill(7,8,11,12,0xFFFF7669);
+         graphics.drawString(mc.font,text,14,6,0xFFFFFFFF,false);
       });
    }
 
-   public static String getPairCode() { return pairCode; }
-   public static void setPairCode(String value) {
-      pairCode = value == null ? "" : value.trim().replaceAll("\\s", "");
-      if (pairCode.length() > 32) pairCode = pairCode.substring(0,32);
-   }
    public static boolean isEnabled() { return starting || shareId != null; }
+   public static boolean isStarting() { return starting; }
+   public static String status() { return lastStatus; }
 
-   public static void requestStart() {
-      Minecraft mc=Minecraft.getInstance();
-      if (mc == null || mc.player == null || mc.level == null || isEnabled() || !BackendManager.isRemoteControlAllowed()) return;
-      if(mc.options.hideGui){notice("Show the game HUD before starting preview sharing.");return;}
-      String code=pairCode;
-      if (!code.matches("[A-Za-z0-9_-]{32}")) { notice("Enter the one-time pairing code from your private Remote Control page first."); return; }
-      Screen previous=mc.screen;
-      mc.setScreen(new ConfirmScreen(consent -> {
-         if (!consent) { mc.setScreen(previous); return; }
-         String session=BackendManager.getSessionToken();
-         if (!BackendManager.isRemoteControlAllowed() || session==null || mc.level==null) { mc.setScreen(previous); notice("Remote Control is not authorized."); return; }
-         pairCode="";
-         mc.setScreen(null);
-         start(session,code);
-      }, Component.literal("Share your Minecraft game?"), Component.literal("Your Minecraft game frames (including visible game chat) will be sent to your paired personal website viewer about every 5 seconds, for up to one hour. No desktop capture. Sharing is visible in the HUD and stops when you disconnect or turn it off."), Component.literal("Start sharing"), Component.literal("Cancel")));
+   public static void requestStart() { if (!isEnabled()) openPairScreen(); }
+   public static void openPairScreen() {
+      Minecraft mc = Minecraft.getInstance();
+      if (mc == null || mc.player == null || mc.level == null || !BackendManager.isRemoteControlAllowed()) return;
+      if (!(mc.screen instanceof PreviewPairScreen)) mc.setScreen(new PreviewPairScreen(mc.screen));
    }
 
-   private static synchronized void start(String session,String code) {
-      if (isEnabled()) return;
-      long run=++generation;starting=true;BUSY.set(false);
-      notice("Connecting game preview…");
+   /** Invoked by the local Start sharing button, never by the backend. */
+   public static synchronized void startFromScreen(PreviewPairScreen form, String code) {
+      Minecraft mc=Minecraft.getInstance();
+      if (mc.screen != form || isEnabled()) return;
+      String session=BackendManager.getSessionToken();
+      if (!BackendManager.isRemoteControlAllowed() || session==null || mc.level==null || mc.player==null) {
+         form.feedback("Game session not authorized. Check your account access."); return;
+      }
+      if(mc.options.hideGui) { form.feedback("Show your game HUD before starting."); return; }
+      if(code==null || !code.matches("[A-Za-z0-9_-]{32}")) { form.feedback("Paste the full 32-character code from your dashboard."); return; }
+      long run=++generation;starting=true;BUSY_RUN.set(-1);
+      lastStatus="Connecting…";
+      form.feedback(lastStatus);
       WORKER.execute(() -> {
          String granted=null;
+         int http=0;
          try {
             JsonObject body=new JsonObject();body.addProperty("code",code);
             Reply r=request("start",session,null,"application/json",body.toString().getBytes(StandardCharsets.UTF_8));
+            http=r.status;
             if (r.status==200) {
                JsonObject reply=JsonParser.parseString(new String(r.body,StandardCharsets.UTF_8)).getAsJsonObject();
                if (reply.has("id")) {
@@ -98,28 +97,44 @@ public final class RemoteGamePreview {
             }
          } catch(Exception ignored) {}
          final String id=granted;
+         final int result=http;
          Minecraft.getInstance().execute(() -> {
             synchronized(RemoteGamePreview.class) {
-               if(run!=generation || !starting || id==null || !BackendManager.isRemoteControlAllowed() || !session.equals(BackendManager.getSessionToken())) {
-                  if(run==generation){starting=false;notice("Could not start preview. Generate a fresh pairing code and retry.");}
+               if(run!=generation || !starting || id==null || mc.screen!=form || !BackendManager.isRemoteControlAllowed() || !session.equals(BackendManager.getSessionToken()) || mc.options.hideGui || mc.level==null || mc.player==null) {
+                  if(run==generation){
+                     starting=false;
+                     lastStatus=switch(result) {
+                        case 401 -> "Game session not authorized. Check your account access.";
+                        case 403 -> "Code expired, used, or mistyped. Copy a new one.";
+                        case 429,503 -> "Service busy. Try again shortly.";
+                        case 200 -> "Game session changed. Pair again to share.";
+                        default -> "Could not connect. Check your connection and retry.";
+                     };
+                     if(mc.screen==form) form.feedback(lastStatus);
+                  }
                   if(id!=null) WORKER.execute(()->sendStop(session,id));
                   return;
                }
-               sourceToken=session; shareId=id;starting=false;nextAt=0;until=System.currentTimeMillis()+60L*60_000L;
-               notice("Game preview sharing ON. Use Potsmod → Remote Control to stop.");
+               sourceToken=session; shareId=id;starting=false;nextAt=0;nextStatusAt=0;
+               until=System.currentTimeMillis()+60L*60_000L;
+               lastStatus="Sharing from this game.";
+               mc.setScreen(null); // Only after the explicit local start has succeeded.
+               notice("Sharing your game. Stop in General → Remote Control.");
+
             }
          });
       });
    }
 
-   public static synchronized void stop() {
-      pairCode="";
+   public static void stop() { stop("Local session stopped."); }
+   private static synchronized void stop(String reason) {
       if (!isEnabled()) return;
       generation++;starting=false;
       String prior=shareId,session=sourceToken;
-      shareId=null;sourceToken=null;nextAt=0;until=0;
+      shareId=null;sourceToken=null;nextAt=0;nextStatusAt=0;until=0;
+      lastStatus=reason;
       if(prior!=null && session!=null) WORKER.execute(()->sendStop(session,prior));
-      notice("Game preview sharing OFF.");
+      notice("Game preview off: " + reason);
    }
    private static void sendStop(String session,String id) {
       try { request("stop",session,id,"application/json",new byte[0]); } catch(Exception ignored) {}
@@ -128,14 +143,29 @@ public final class RemoteGamePreview {
    private static void tick(Minecraft mc) {
       String id=shareId,session=sourceToken;
       if (id==null) return;
-      if (!BackendManager.isRemoteControlAllowed() || session==null || !session.equals(BackendManager.getSessionToken()) || mc.level==null || mc.player==null || System.currentTimeMillis()>=until) {stop();return;}
-      // Never capture settings, pairing UI, title screen, or a game with its visibility indicator hidden.
-      if(mc.options.hideGui){stop();return;}
-      if(mc.screen!=null)return;
-      long now=System.currentTimeMillis();
-      if(BUSY.get()&&now>nextAt+12_000){stop();return;}
-      if(now<nextAt || !BUSY.compareAndSet(false,true))return;
-      nextAt=now+5000;long run=generation;
+      long now=System.currentTimeMillis(),run=generation;
+      if (!BackendManager.isRemoteControlAllowed() || session==null || !session.equals(BackendManager.getSessionToken())) {stop("Account access or game session changed.");return;}
+      if (mc.level==null || mc.player==null) {stop("Disconnected from the game.");return;}
+      if (now>=until) {stop("The one-hour session ended.");return;}
+      if (mc.options.hideGui) {stop("The sharing indicator was hidden (F1).");return;}
+      if(mc.screen!=null) {
+         // No images in menus. Keep only the already-consented session alive.
+         if(now>=nextStatusAt && BUSY_RUN.compareAndSet(-1,run)) {
+            nextStatusAt=now+5000;
+            WORKER.execute(()->{
+               try {
+                  if (run==generation && id.equals(shareId)) {
+                     Reply p=request("status",session,id,"application/json",new byte[0]);
+                     interpretStatus(mc,run,p.status);
+                  }
+               }catch(Exception ignored){}finally{BUSY_RUN.compareAndSet(run,-1);}
+            });
+         }
+         return;
+      }
+      if(BUSY_RUN.get()==run && now>Math.max(nextAt,nextStatusAt)+12_000){stop("Preview upload timed out.");return;}
+      if(now<nextAt || !BUSY_RUN.compareAndSet(-1,run))return;
+      nextAt=now+5000;
       try {
          Screenshot.takeScreenshot(mc.getMainRenderTarget(), image -> {
             try {
@@ -151,12 +181,21 @@ public final class RemoteGamePreview {
                      ByteArrayOutputStream out=new ByteArrayOutputStream();
                      if(!ImageIO.write(downsampled,"jpg",out)||out.size()>384*1024 || run!=generation || !id.equals(shareId)) return;
                      Reply reply=request("frame",session,id,"image/jpeg",out.toByteArray());
-                     if(reply.status==401||reply.status==403||reply.status==409)mc.execute(()->{if(run==generation)stop();});
-                  }catch(Exception ignored){}finally{BUSY.set(false);}
+                     interpretStatus(mc,run,reply.status);
+                  }catch(Exception ignored){}finally{BUSY_RUN.compareAndSet(run,-1);}
                });
-            }catch(RuntimeException e){image.close();BUSY.set(false);}
+            }catch(RuntimeException e){image.close();BUSY_RUN.compareAndSet(run,-1);}
          });
-      } catch(RuntimeException e){BUSY.set(false);}
+      } catch(RuntimeException e){BUSY_RUN.compareAndSet(run,-1);}
+   }
+
+   private static void interpretStatus(Minecraft mc,long run,int status) {
+      String reason=switch(status) {
+         case 401,403 -> "Game session or access was revoked.";
+         case 409 -> "Sharing was stopped on the website or the session expired.";
+         default -> null;
+      };
+      if(reason!=null)mc.execute(()->{if(run==generation)stop(reason);});
    }
 
    private record Reply(int status,byte[] body) {}
