@@ -39,7 +39,6 @@ import org.pots.potsmod.gui.theme.FontOption;
 import org.pots.potsmod.gui.theme.GuiTheme;
 import org.pots.potsmod.gui.theme.ThemeOption;
 import org.pots.potsmod.managers.BackendManager;
-import org.pots.potsmod.managers.RemoteGamePreview;
 import org.pots.potsmod.managers.FeatureManager;
 import org.pots.potsmod.managers.OverlayManager;
 
@@ -119,23 +118,7 @@ final class PotsmodConfigSections {
          PotsmodConfigSections::guiSection,
          PotsmodConfigSections::classAtlasSection,
          PotsmodConfigSections::viewModelSection,
-         PotsmodConfigSections::inventoryCalculatorSection,
-         PotsmodConfigSections::remoteControlSection
-      );
-   }
-
-   private static SettingSection remoteControlSection(SettingCategory category) {
-      return SettingSection.standard(
-         "remote_control",
-         "Remote Control",
-         "Off by default. Pair your game preview here. The Sharing badge stays visible while sharing.",
-         category,
-         BackendManager::isRemoteControlEnabled,
-         BackendManager::setRemoteControlEnabled,
-         List.of(
-            button("remote_preview_pair", "Game preview", "Paste a code to start, or check and stop your active session.", RemoteGamePreview::openPairScreen, "Pair / manage"),
-            button("remote_dashboard", "Private dashboard", "Get a one-time code or view your own game.", BackendManager::openRemoteControlDashboard, "Open")
-         )
+         PotsmodConfigSections::inventoryCalculatorSection
       );
    }
 
