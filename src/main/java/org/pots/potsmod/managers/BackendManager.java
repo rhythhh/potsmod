@@ -91,7 +91,6 @@ public final class BackendManager {
    private static volatile UUID persistedInboxOwner;
    private static volatile String sessionToken = null;
    private static volatile boolean isGuildMember = false;
-   private static volatile boolean remoteControlAllowed = false;
    private static volatile String guildName = null;
    private static volatile String latestVersion = null;
    private static volatile String downloadUrl = null;
@@ -160,7 +159,6 @@ public final class BackendManager {
 
    public static void init() {
       sendBootInfo();
-      RemoteGamePreview.init();
       ClientTickEvents.END_CLIENT_TICK.register(BackendManager::captureAppearanceWorld);
       startHeartbeat();
       startChatPoll();
@@ -181,36 +179,6 @@ public final class BackendManager {
             && token.equals(sessionToken)
          ? token
          : null;
-   }
-
-   public static boolean isRemoteControlAllowed() {
-      return getSessionToken() != null && remoteControlAllowed && !isBanned;
-   }
-
-   public static boolean isRemoteControlEnabled() {
-      return isRemoteControlAllowed() && RemoteGamePreview.isEnabled();
-   }
-
-   public static void setRemoteControlEnabled(boolean value) {
-      if(value&&isRemoteControlAllowed())RemoteGamePreview.requestStart();
-      else RemoteGamePreview.stop();
-   }
-
-   public static void openRemoteControlDashboard() {
-      if (!isRemoteControlAllowed()) return;
-      final String url = BACKEND_BASE + "/remote-control";
-      // Explicit local click only. The site gives a one-time code for local game consent.
-      try {
-         if (java.awt.Desktop.isDesktopSupported() && java.awt.Desktop.getDesktop().isSupported(java.awt.Desktop.Action.BROWSE)) {
-            java.awt.Desktop.getDesktop().browse(URI.create(url));
-            return;
-         }
-      } catch (Exception ignored) { }
-      Minecraft mc = Minecraft.getInstance();
-      if (mc != null) {
-         mc.keyboardHandler.setClipboard(url);
-         if (mc.player != null) mc.player.displayClientMessage(Component.literal("Remote Control link copied: " + url), false);
-      }
    }
 
    public static boolean isGuildMember() {
@@ -816,15 +784,11 @@ public final class BackendManager {
       sessionToken = null;
       chatSessionOwner = null;
       isGuildMember = false;
-      remoteControlAllowed = false;
-      RemoteGamePreview.stop();
       guildName = null;
       activeChat = null;
    }
 
    private static void updateMembership(JsonObject json) {
-      remoteControlAllowed = json.has("remoteControlAllowed") && json.get("remoteControlAllowed").isJsonPrimitive() && json.get("remoteControlAllowed").getAsJsonPrimitive().isBoolean() && json.get("remoteControlAllowed").getAsBoolean();
-      if (!remoteControlAllowed) RemoteGamePreview.stop();
       if (json.has("isGuildMember") && !json.get("isGuildMember").isJsonNull()) {
          isGuildMember = json.get("isGuildMember").getAsBoolean();
          guildName = isGuildMember ? value(json, "guildName") : null;
