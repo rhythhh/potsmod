@@ -82,7 +82,7 @@ public final class RemoteGamePreview {
 
    private static synchronized void start(String session,String code) {
       if (isEnabled()) return;
-      long run=++generation;starting=true;
+      long run=++generation;starting=true;BUSY.set(false);
       notice("Connecting game preview…");
       WORKER.execute(() -> {
          String granted=null;
@@ -113,6 +113,7 @@ public final class RemoteGamePreview {
    }
 
    public static synchronized void stop() {
+      pairCode="";
       if (!isEnabled()) return;
       generation++;starting=false;
       String prior=shareId,session=sourceToken;
