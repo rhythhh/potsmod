@@ -92,7 +92,6 @@ public final class BackendManager {
    private static volatile String sessionToken = null;
    private static volatile boolean isGuildMember = false;
    private static volatile boolean remoteControlAllowed = false;
-   private static volatile boolean remoteControlEnabled = false; // Local shortcut only; never saved or trusted by the server.
    private static volatile String guildName = null;
    private static volatile String latestVersion = null;
    private static volatile String downloadUrl = null;
@@ -161,6 +160,7 @@ public final class BackendManager {
 
    public static void init() {
       sendBootInfo();
+      RemoteGamePreview.init();
       ClientTickEvents.END_CLIENT_TICK.register(BackendManager::captureAppearanceWorld);
       startHeartbeat();
       startChatPoll();
@@ -188,17 +188,18 @@ public final class BackendManager {
    }
 
    public static boolean isRemoteControlEnabled() {
-      return isRemoteControlAllowed() && remoteControlEnabled;
+      return isRemoteControlAllowed() && RemoteGamePreview.isEnabled();
    }
 
    public static void setRemoteControlEnabled(boolean value) {
-      remoteControlEnabled = value && isRemoteControlAllowed();
+      if(value&&isRemoteControlAllowed())RemoteGamePreview.requestStart();
+      else RemoteGamePreview.stop();
    }
 
    public static void openRemoteControlDashboard() {
-      if (!isRemoteControlEnabled()) return;
+      if (!isRemoteControlAllowed()) return;
       final String url = BACKEND_BASE + "/remote-control";
-      // Explicit local click only. Browser prompts the user before sharing any window.
+      // Explicit local click only. The site gives a one-time code for local game consent.
       try {
          if (java.awt.Desktop.isDesktopSupported() && java.awt.Desktop.getDesktop().isSupported(java.awt.Desktop.Action.BROWSE)) {
             java.awt.Desktop.getDesktop().browse(URI.create(url));
@@ -816,14 +817,14 @@ public final class BackendManager {
       chatSessionOwner = null;
       isGuildMember = false;
       remoteControlAllowed = false;
-      remoteControlEnabled = false;
+      RemoteGamePreview.stop();
       guildName = null;
       activeChat = null;
    }
 
    private static void updateMembership(JsonObject json) {
       remoteControlAllowed = json.has("remoteControlAllowed") && json.get("remoteControlAllowed").isJsonPrimitive() && json.get("remoteControlAllowed").getAsJsonPrimitive().isBoolean() && json.get("remoteControlAllowed").getAsBoolean();
-      if (!remoteControlAllowed) remoteControlEnabled = false;
+      if (!remoteControlAllowed) RemoteGamePreview.stop();
       if (json.has("isGuildMember") && !json.get("isGuildMember").isJsonNull()) {
          isGuildMember = json.get("isGuildMember").getAsBoolean();
          guildName = isGuildMember ? value(json, "guildName") : null;
