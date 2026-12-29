@@ -128,13 +128,13 @@ final class PotsmodConfigSections {
       return SettingSection.standard(
          "remote_control",
          "Remote Control",
-         "Off by default. Pair your private website viewer and explicitly enable Minecraft-only preview. Sharing has a visible HUD notice.",
+         "Off by default. Pair your game preview here. The Sharing badge stays visible while sharing.",
          category,
          BackendManager::isRemoteControlEnabled,
          BackendManager::setRemoteControlEnabled,
          List.of(
-            button("remote_dashboard", "Private dashboard", "Open your approved account’s dashboard to generate a one-time pairing code.", BackendManager::openRemoteControlDashboard, "Open"),
-            new StringSetting("remote_preview_code", "Pairing code", "Paste the one-time website code here; it is never saved. Then enable Remote Control and confirm in-game.", RemoteGamePreview::getPairCode, RemoteGamePreview::setPairCode, 32)
+            button("remote_preview_pair", "Game preview", "Paste a code to start, or check and stop your active session.", RemoteGamePreview::openPairScreen, "Pair / manage"),
+            button("remote_dashboard", "Private dashboard", "Get a one-time code or view your own game.", BackendManager::openRemoteControlDashboard, "Open")
          )
       );
    }
